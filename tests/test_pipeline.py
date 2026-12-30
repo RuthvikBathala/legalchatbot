@@ -52,10 +52,17 @@ def test_intake_prompt_names_the_country_and_its_sources():
 # Answer --------------------------------------------------------------------
 
 
+def test_changes_newer_than_the_printed_text_reach_the_model():
+    dismissal = make_passage("108", "not less than two years", source_id="employment_rights_act_1996")
+    assert "UPDATE: Where the dismissal takes effect on or after 1 January 2027" in format_sources([dismissal])
+    assert "UPDATE" not in format_sources([make_passage("13", "deductions", source_id="employment_rights_act_1996")])
+
+
 def test_sources_are_numbered_dated_and_flagged_when_old():
-    old = make_passage(source_id="ukpga_20030042_en")
+    new = make_passage(source_id="sexual_offences_act_2003")
+    old = replace(new, source=replace(new.source, outdated=True))
     text = format_sources([make_passage(), old])
-    assert "[1] Fraud Act 2006, Section 2 (Fraud by false representation), text as of 2025" in text
+    assert "[1] Fraud Act 2006, Section 2 (Fraud by false representation), text as of 30 December 2026" in text
     assert "[2] Sexual Offences Act 2003, Section 2" in text
     assert "OUTDATED" in text.split("[2]")[1]
 

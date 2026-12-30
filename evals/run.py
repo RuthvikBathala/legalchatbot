@@ -39,7 +39,7 @@ def main() -> int:
     for case in CASES["covered"]:
         library = libraries[case["country"]]
         statute_rank = rank_of(case, library.search(case["queries"], limit=TOP))
-        plain_rank = rank_of(case, library.search([case["q"]], limit=TOP, min_best=0))
+        plain_rank = rank_of(case, library.search([case["q"]], limit=TOP, own_words=True))
         statute += statute_rank is not None
         plain += plain_rank is not None
         if statute_rank is None or plain_rank is None:

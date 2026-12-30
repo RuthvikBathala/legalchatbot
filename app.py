@@ -30,8 +30,8 @@ EXAMPLES = {
     ],
     "uk": [
         "Someone tricked me into sending them £2,000 online.",
-        "I was hurt in an accident two years ago. Is it too late to claim?",
-        "My employer ignores safety problems in the warehouse.",
+        "My landlord wants me out by the end of the month.",
+        "The shop won't refund my broken laptop.",
     ],
     "canada": [
         "My bank fired me after ten years without giving a reason.",
@@ -39,14 +39,14 @@ EXAMPLES = {
         "I was arrested and nobody told me why.",
     ],
     "australia": [
-        "Someone got into my email account and changed my password.",
+        "I was offered money to help a company win a contract abroad.",
         "I gave wrong details on a government form. What could happen?",
         "I took part in something without knowing it was illegal.",
     ],
     "india": [
         "The builder has delayed my flat by three years.",
         "Someone cheated me of 2 lakh in a fake investment.",
-        "A man keeps following me after I told him to stop.",
+        "The cheque someone gave me bounced.",
     ],
     "eu": [
         "I want a company to delete everything it holds about me.",
@@ -137,9 +137,14 @@ def show_sources(passages: list[Passage], checked: CheckedAnswer) -> None:
             if passage.heading:
                 title += f"  \n{passage.heading}"
             st.markdown(title)
+            if update := passage.source.update(passage.number):
+                st.markdown(f"**Newer than the text below:** {update}")
             st.text(passage.text)
-            note = f"Text as of {passage.source.as_of}. Page {passage.page} of our copy."
-            st.markdown(f":small[{note} [Check the official version]({passage.source.url})]")
+            note = f"Text as of {passage.source.as_of}."
+            if passage.page:
+                note += f" Page {passage.page} of our copy."
+            link = passage.source.link(passage.number)
+            st.markdown(f":small[{note} [Check the official version]({link})]")
 
 
 def show_message(message: dict) -> None:
@@ -154,11 +159,6 @@ def show_message(message: dict) -> None:
 def show_sidebar(country: Country, settings: Settings) -> None:
     with st.sidebar:
         st.header("LegalChatbot")
-        st.subheader(f"{country.name}: in the library")
-        if st.session_state.messages:
-            st.markdown(f":small[{country.scope}]")
-        for source in country.sources:
-            st.markdown(f"[{source.title}]({source.url})  \n:small[As of {source.as_of}]")
         name, link = HELP[country.code].legal_aid
         st.subheader("Talk to a person")
         st.markdown(f"[{name}]({link})")
@@ -168,6 +168,17 @@ def show_sidebar(country: Country, settings: Settings) -> None:
             f":small[What you type is sent to {settings.provider} to write the reply. This site doesn't save it, "
             f"and it's gone when you close the page.{contact}]"
         )
+        st.subheader("In the library")
+        if st.session_state.messages:
+            st.markdown(f":small[{country.scope}]")
+        with st.expander(f"{country.name}: {len(country.sources)} sources", expanded=len(country.sources) <= 5):
+            for source in country.sources:
+                st.markdown(f"[{source.title}]({source.url})  \n:small[As of {source.as_of}]")
+        if country.code == "uk":  # the licence asks for this line
+            st.markdown(
+                ":small[Contains public sector information licensed under the "
+                "[Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).]"
+            )
 
 
 def show_start(settings: Settings) -> tuple[Country, bool]:
@@ -276,10 +287,11 @@ def reply(country: Country, settings: Settings) -> None:
 
         with st.spinner("Looking up the law..."):
             library = get_library(country.code)
-            if queries := intake.search_queries + intake.legal_questions:
+            # The questions are often vague ("Is this an offence?") and would crowd out the right Act.
+            if queries := intake.search_queries or intake.legal_questions:
                 passages = library.search(queries, topics=intake.domains)
             else:
-                passages = library.search([user_texts[-1][:300]], topics=intake.domains, min_best=0)
+                passages = library.search([user_texts[-1][:300]], topics=intake.domains, own_words=True)
 
         before = notes_before(country, intake)
         if before:

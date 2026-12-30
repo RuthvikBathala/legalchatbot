@@ -14,7 +14,7 @@ def uk_library() -> Library:
 
 
 def make_passage(number: str = "2", text: str = "A person is in breach of this section if", **changes) -> Passage:
-    source = countries()["uk"].source(changes.pop("source_id", "data6"))
+    source = countries()["uk"].source(changes.pop("source_id", "fraud_act_2006"))
     values = {"heading": "Fraud by false representation", "page": 2, "similarity": 0.9} | changes
     return Passage(source=source, number=number, text=text, **values)
 

@@ -25,6 +25,7 @@ from src.library.sources import INDEX_DIR, Country, Source
 # Below MIN_SIMILARITY a passage is noise.
 MIN_BEST = 0.68
 MIN_SIMILARITY = 0.60
+WORD_WEIGHT = 0.25  # everyday words such as "phone" or "beats" mislead the word search
 TOPIC_BONUS = 1.15
 PER_SECTION = 2
 CANDIDATES = 40
@@ -85,10 +86,11 @@ class Library:
         queries: list[str],
         topics: list[str] | None = None,
         limit: int = 8,
-        min_best: float = MIN_BEST,
+        own_words: bool = False,
     ) -> list[Passage]:
-        """Best passages first. Everyday wording scores lower than legal wording,
-        so pass min_best=0 when the queries are the person's own words."""
+        """Best passages first. Everyday wording always scores lower than legal wording, so
+        with own_words=True nothing is cut off and more sections get a place."""
+        min_best, min_similarity = (0.0, 0.0) if own_words else (MIN_BEST, MIN_SIMILARITY)
         queries = [q.strip() for q in queries if q and q.strip()]
         if not queries:
             return []
@@ -110,14 +112,14 @@ class Library:
                 scores[passage_id] += NAMED_SECTION_BONUS
             for query in queries:
                 for rank, passage_id in enumerate(self._word_search(query)):
-                    scores[passage_id] += 1 / (60 + rank)
+                    scores[passage_id] += WORD_WEIGHT / (60 + rank)
             missing = [i for i in scores if i not in similarity]
             for passage_id in missing:
                 vector = self._vectors.reconstruct(passage_id)
                 similarity[passage_id] = float((vectors @ vector).max())
             if not named and max(similarity.values(), default=0.0) < min_best:
                 return []
-            rows = self._rows([i for i in scores if i in named or similarity[i] >= MIN_SIMILARITY])
+            rows = self._rows([i for i in scores if i in named or similarity[i] >= min_similarity])
 
         def rank_score(passage_id: int) -> float:
             source = self._sources[rows[passage_id][0]]
@@ -127,7 +129,7 @@ class Library:
         per_section: dict[tuple[str, str], int] = defaultdict(int)
         for passage_id in sorted(rows, key=rank_score, reverse=True):
             source_id, number, heading, page, text = rows[passage_id]
-            if per_section[source_id, number] >= PER_SECTION:
+            if per_section[source_id, number] >= (1 if own_words else PER_SECTION):
                 continue
             per_section[source_id, number] += 1
             chosen.append(Passage(self._sources[source_id], number, heading, page, text, similarity[passage_id]))

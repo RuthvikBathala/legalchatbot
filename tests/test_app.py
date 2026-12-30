@@ -16,7 +16,7 @@ APP = str(Path(__file__).parents[1] / "app.py")
 
 @pytest.fixture
 def open_page(monkeypatch):
-    def start(llm: FakeLLM, **env) -> AppTest:
+    def start(llm: FakeLLM, country: str = "uk", **env) -> AppTest:
         for name, value in ({"OPENAI_API_KEY": "test"} | env).items():
             monkeypatch.setenv(name, value)
         monkeypatch.setattr(llm_module, "LLM", lambda settings: llm)
@@ -24,7 +24,7 @@ def open_page(monkeypatch):
 
         st.cache_resource.clear()
         page = AppTest.from_file(APP, default_timeout=60).run()
-        page.selectbox(key="country_choice").set_value("uk").run()
+        page.selectbox(key="country_choice").set_value(country).run()
         return page
 
     return start
@@ -100,10 +100,20 @@ def test_an_answer_without_sources_says_so(open_page):
     assert "general background only" in page.info[0].value
 
 
+def test_a_vague_legal_question_does_not_crowd_out_the_right_act(open_page):
+    queries = {
+        "search_queries": ["section 21 notice assured shorthold tenancy"],
+        "legal_questions": ["Is this an offence?"],
+    }
+    llm = FakeLLM(intake=queries)
+    page = ask(agree(open_page(llm)), "My landlord wants me out")
+    assert "[1] Housing Act 1988" in words(page)
+
+
 def test_areas_the_library_lacks_are_announced(open_page):
     llm = FakeLLM(intake={"domains": ["family_law"], "search_queries": ["divorce"]})
-    page = ask(agree(open_page(llm)), "I want a divorce")
-    assert "The library has no UK law on family law yet" in words(page)
+    page = ask(agree(open_page(llm, "usa")), "I want a divorce")
+    assert "The library has no US federal law on family law yet" in words(page)
 
 
 def test_a_failure_can_be_retried_without_retyping(open_page):

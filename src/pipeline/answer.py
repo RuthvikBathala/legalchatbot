@@ -19,7 +19,9 @@ def format_sources(passages: list[Passage]) -> str:
     for number, passage in enumerate(passages, start=1):
         status = "OUTDATED: " if passage.source.outdated else "text as of "
         heading = f" ({passage.heading})" if passage.heading else ""
-        blocks.append(f"[{number}] {passage.label}{heading}, {status}{passage.source.as_of}\n{passage.text}")
+        update = passage.source.update(passage.number)
+        update = f"\nUPDATE: {update}" if update else ""
+        blocks.append(f"[{number}] {passage.label}{heading}, {status}{passage.source.as_of}{update}\n{passage.text}")
     return "SOURCES:\n\n" + "\n\n".join(blocks)
 
 

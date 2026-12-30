@@ -14,7 +14,6 @@ EVAL = json.loads((Path(__file__).parents[1] / "evals/retrieval.json").read_text
 def test_finds_the_right_section(uk_library):
     found = uk_library.search(["fraud by false representation"], topics=["criminal_law"])
     assert found[0].label == "Fraud Act 2006, Section 2"
-    assert found[0].page > 0
 
 
 def test_finds_a_section_by_its_words(uk_library):

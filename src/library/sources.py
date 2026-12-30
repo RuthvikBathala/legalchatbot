@@ -27,6 +27,21 @@ class Source:
     outdated: bool = False
     pages: tuple[int, int] | None = None
     skip: tuple[str, ...] = ()
+    updates: tuple[tuple[frozenset[str], str], ...] = ()  # changes the printed text doesn't show yet
+
+    def update(self, number: str) -> str:
+        return " ".join(text for sections, text in self.updates if number in sections)
+
+    def link(self, number: str) -> str:
+        """Where to check a section. legislation.gov.uk has an address for each one."""
+        if self.parser != "uk":
+            return self.url
+        kind, _, rest = number.lower().rpartition(" ")
+        return (
+            f"{self.url}/schedule/{rest.upper()}"
+            if kind
+            else f"{self.url}/{'schedule' if rest == 'schedule' else f'section/{number}'}"
+        )
 
 
 @dataclass(frozen=True)
@@ -53,7 +68,7 @@ def countries() -> dict[str, Country]:
     for code, entry in raw.items():
         sources = tuple(
             Source(
-                id=s.get("id") or Path(s["file"]).stem,
+                id=s.get("id") or s["file"].split(".")[0],
                 file=s["file"],
                 parser=s["parser"],
                 short=s["short"],
@@ -65,6 +80,7 @@ def countries() -> dict[str, Country]:
                 outdated=s.get("outdated", False),
                 pages=tuple(s["pages"]) if "pages" in s else None,
                 skip=tuple(s.get("skip", ())),
+                updates=tuple((frozenset(u["sections"]), u["text"]) for u in s.get("updates", ())),
             )
             for s in entry["sources"]
         )

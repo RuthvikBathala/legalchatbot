@@ -1,4 +1,6 @@
-"""Turn statute PDFs into sections that can be cited.
+"""Turn statutes into sections that can be cited.
+
+The UK publishes its law as data. Everywhere else we start from the official PDF.
 
 Every jurisdiction prints its laws differently, so there is one small parser per
 drafting style. A parser says which lines are noise (running headers, amendment
@@ -8,10 +10,13 @@ notes, footnotes) and where each section starts. Everything else is shared.
 from __future__ import annotations
 
 import bisect
+import gzip
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
+from xml.etree import ElementTree
 
 import pypdfium2 as pdfium
 
@@ -314,82 +319,114 @@ def canada_constitution(path: Path, pages=None) -> list[Section]:
 # United Kingdom
 # --------------------------------------------------------------------------
 
-_UK_NOTE_LINE = re.compile(
-    r"^[FMCEIX]\d+ (?:S\.|Ss\.|Words?\b|Sch|Pts?\.|Act\b|Part\b|\d{4}|By|Power|Certain|Entr|Para|Def|Reg|Art)"
+_UK_SKIP = {"CommentaryRef", "Commentaries", "Versions", "Reference", "Footnote", "FootnoteRef", "MarginNote"}
+_UK_BLOCKS = {"Text", "ListItem", "tr", "Number", "Title", "BlockAmendment", "Formula", "Part", "Chapter", "Pblock"}
+_UK_ONLY = {"S": "Scotland only", "N.I.": "Northern Ireland only"}
+# "Pt. 1 Ch. 2 omitted (1.5.2026 for specified purposes) by virtue of Renters' Rights Act 2025 (c. 26)":
+# the words are still printed, but no longer apply to everyone. Not for "Words in s. 8" or "S. 8(6)".
+_UK_PARTLY_REPEALED = re.compile(
+    r"^(?:Act|(?:(?:Pt|Ch|Ss?|Sch)\. ?[\w\-]+ ?)+)(?: \([^)]*\))? ?(?:omitted|repealed|ceases? to have effect) "
+    r"\((\d+\.\d+\.\d{4}) for (?:specified|certain) purposes\) by (?:virtue of )?(?:the )?(.+? \d{4})\b"
 )
-# Footnote markers such as "[F12", and "E+W+S" marks for where a section applies.
-_UK_MARKERS = re.compile(
-    r"\[ ?[FMX]\d{1,4} ?|(?<![A-Z])[FMX]\d{1,4}(?![\d.]) ?|[\[\]]"
-    r"|\b(?:E|W|S|N\.I\.)(?:\+(?:E|W|S|N\.I\.))+| N\.I\.$|(?: ?\. ){4,}\.?"
-)
-_UK_NOTES = (
-    r"^(?:Textual Amendments|Marginal Citations|Modifications etc|Commencement Information|Extent Information"
-    r"|Editorial Information|Annotations|Amendments \(Textual\))"
-)
+
+
+class _Place(NamedTuple):
+    """What a UK section inherits from the parts of the Act around it."""
+
+    heading: str = ""
+    part: str = ""
+    status: str = ""
+    extent: str = ""
+    repeal: str = ""
 
 
 def uk(path: Path, pages=None) -> list[Section]:
-    raw = _read_lines(path, pages=pages)
-    joined: list[Line] = []
-    for page, line in raw:  # an amended title is printed as "3" then "F6 General duties of..."
-        if joined and re.fullmatch(r"\[?\d+[A-Z]{0,3}", joined[-1][1]) and re.match(r"^F\d+ ?[A-Z“‘]", line):
-            joined[-1] = (page, f"{joined[-1][1]} {re.sub(r'^F[0-9]+ ?', '', line)}")
+    """legislation.gov.uk publishes Acts as data, so nothing has to be guessed from a page layout.
+
+    Each P1 is a section. A P1 inside quoted text (BlockAmendment) belongs to another Act.
+    """
+    root = ElementTree.fromstring(gzip.decompress(path.read_bytes()))  # noqa: S314 (files we ship)
+
+    def tag(element) -> str:
+        return element.tag.rpartition("}")[2] if isinstance(element.tag, str) else "Commentaries"
+
+    def plain(element) -> str:
+        """All the words inside, with a new line before each numbered part."""
+        name = tag(element)
+        if name in _UK_SKIP:
+            return ""
+        words = (element.text or "") + "".join(plain(child) + (child.tail or "") for child in element)
+        words = re.sub(r"[ \t\r\u00a0]+", " ", words)
+        if name == "Pnumber":
+            number = words.strip()
+            return f"\n({number}) " if number else ""
+        if name in ("td", "th"):
+            return words.strip() + " | "
+        return f"\n{words.strip()}\n" if name in _UK_BLOCKS else words
+
+    notes = {
+        e.get("id"): re.sub(r"\s+", " ", "".join(e.itertext())).strip() for e in root.iter() if tag(e) == "Commentary"
+    }
+
+    def repeal_note(element) -> str:
+        refs = [e.get("Ref") or e.get("CommentaryRef") for e in element.iter()]
+        for text in (notes.get(ref, "") for ref in dict.fromkeys(refs) if ref):
+            if match := _UK_PARTLY_REPEALED.match(text):
+                return f"repealed for certain cases since {match[1]} by the {match[2]}"
+        return ""
+
+    sections: list[Section] = []
+
+    def add(element, number: str, place: _Place) -> None:
+        remarks = [
+            place.repeal,
+            "not yet in force" if place.status == "Prospective" else "",
+            _UK_ONLY.get(place.extent),
+        ]
+        remarks = "; ".join(remark for remark in remarks if remark)
+        heading = f"{place.heading} ({remarks})".strip() if remarks else place.heading
+        text = "\n".join(line.strip() for line in plain(element).split("\n") if line.strip())
+        text = re.sub(r"(?m)^(\([0-9A-Za-z]{1,5}\))\n(?!\()", r"\1 ", text)
+        text = re.sub(r"(?m)^(?:\(\w{1,5}\) )?(?:\. ?){3,}$\n?", "", text)  # repealed, printed as dots
+        if chunks := _chunk(text, 0, lambda _: 0):
+            sections.append(Section(number, heading, 0, chunks))
+
+    def take(element, *names: str) -> str:
+        """Remove the element's own number or title from the body and return its words."""
+        found = [e for e in element if tag(e) in names]
+        for e in found:
+            element.remove(e)
+        return re.sub(r"\s+", " ", " ".join(plain(e) for e in found)).strip(" .")
+
+    def walk(element, place: _Place) -> None:
+        name = tag(element)
+        status = element.get("Status") or place.status
+        if name in _UK_SKIP or name == "BlockAmendment" or status in ("Repealed", "Dead"):
+            return
+        place = place._replace(status=status, extent=element.get("RestrictExtent") or place.extent)
+        if name == "Schedule":
+            number = take(element, "Number").title()
+            add(element, number or "Schedule", place._replace(heading=take(element, "TitleBlock", "Title")))
+        elif name == "P1":
+            number = re.sub(r"[\s().]", "", take(element, "Pnumber"))
+            if number:
+                add(element, number, place)
         else:
-            joined.append((page, line))
-    lines = _drop(
-        joined,
-        r"^SCHEDULE \d+[A-Z]* (?:–|—|-) ",
-        r"^Changes to legislation:",
-        r"^(?:March|January|February|April|May|June|July|August|September|October|November|December) \d{4}\. There are",
-        r"^in the content and are referenced",
-        r"There are changes that may be brought into force at a future date",
-        r"appear in the content and are referenced",
-        r"See end of Document for details",
-        r"^Document Generated:",
-        r"^Status: ",
-        r"^\d+$",
-        r"\(c\. \d+\)$",
-        r"^(?:Part|PART) [\dIVXA-Z]+ (?:–|—|-) ",
-        r"^[A-Z][\w ]+ Act \d{4} c\. \d+$",
-    )
-    lines = _after(lines, r"^\[?(?:X\d+)?\s*An Act to")
+            if name == "P1group":
+                repeal, heading = repeal_note(element), take(element, "Title")
+                if len(heading) < 25 and place.part and place.part != heading:
+                    heading = f"{place.part}: {heading}".strip(": ")  # "General" says little on its own
+                place = place._replace(heading=heading, repeal=repeal)
+            elif name in ("Part", "Chapter", "Pblock"):
+                title = take(element, "Title")
+                place = place._replace(part=title if len(title) >= 12 else place.part or title)
+            for child in list(element):
+                walk(child, place)
 
-    kept: list[Line] = []
-    in_notes = False
-    start = re.compile(r"^(?:\[ ?)?(?:F\d+ ?)?\d+[A-Z]{0,3}[ .](?:—|[A-Z(\[‘“])|^SCHEDULE|^\[$|^\[ ?F\d+")
-    for page, line in lines:
-        if re.match(_UK_NOTES, line):
-            in_notes = True
-        elif in_notes and (start.match(line) or re.match(r"^\(\w{1,4}\) [A-Za-z]", line)):
-            in_notes = False
-        if not in_notes and not _UK_NOTE_LINE.match(line):
-            kept.append((page, line))
-
-    def starts(text: str) -> list[Start]:
-        schedules = _schedules(text, r"(?m)^SCHEDULE(?!S)(?: (\d+[A-Z]*))?\b.*$")
-        body_end = schedules[0][0] if schedules else len(text)
-        found: list[Start] = []
-        for m in re.finditer(r"(?m)^(?:\[\n?)?(F)?(\d{1,5}[A-Z]{0,3})(?:\.—| ?\.| )(?=[A-Z(\[‘“])(.*)$", text):
-            if m.start() >= body_end:
-                break
-            numbers = [m.group(2)]
-            if m.group(1):  # "F710A" is footnote F7 on section 10A, so offer every split
-                digits = m.group(2)
-                splits = [i for i in range(1, len(digits)) if digits[i].isdigit() and digits[i] != "0"]
-                numbers = [digits[i:] for i in splits]
-            title = m.group(3)
-            # Highest first: only one candidate per line can then join a rising run.
-            for number in sorted(numbers, key=_number_key, reverse=True):
-                if not title.startswith("(") and len(title) < 160:
-                    found.append(_titled(text, m, number, 3))
-                else:
-                    found.append((m.start(), m.start(3), number, ""))
-        return _increasing(found) + schedules
-
-    sections = _build(kept, starts)
-    for section in sections:
-        section.heading = _UK_MARKERS.sub("", section.heading).strip(" .")
-        section.chunks = [(page, _UK_MARKERS.sub("", text)) for page, text in section.chunks]
+    for name in ("Body", "Schedules"):
+        top = next((e for e in root.iter() if tag(e) == name), None)
+        if top is not None:
+            walk(top, _Place())
     return sections
 
 
@@ -482,81 +519,37 @@ def eu(path: Path, pages=None) -> list[Section]:
 # --------------------------------------------------------------------------
 
 _INDIA_FOOTNOTE = (
-    r"^\d{1,2}\. (?:Subs|Ins|Omitted|Added|Rep|The |Clause|Clauses|Section|Sections|Sub-section|Certain|Now|Proviso"
-    r"|Cl\.|Explanation|Chapter|Second|First|Third|Vide|See|\d).*(?:by |w\.e\.f|ibid|vide|see )"
+    r"^\d{1,2}\. (?!.*[—―])(?:Subs|Ins|Omitted|Added|Rep|The |Clause|Clauses|Section|Sections|Sub-section|Certain|Now"
+    r"|Proviso|Cl\.|Explanation|Chapter|Second|First|Third|Vide|See|\d).*(?:\bby |w\.e\.f|ibid|\bvide\b|\bsee )"
 )
 
 
 def india(path: Path, pages=None) -> list[Section]:
-    lines = _drop(_read_lines(path, pages=pages), r"^\d{1,3}$", _INDIA_FOOTNOTE)
-    lines = _after(lines, r"^(?:An|AN) (?:Act|ACT) ", last=False)
+    lines = _drop(_read_lines(path, pages=pages), r"^\d{1,3}$", r"^IndiaCode$", _INDIA_FOOTNOTE)
+    lines = _after(lines, r"^(?i:an act) |^Preamble\W+WHEREAS")
     lines = [(page, re.sub(r"(?<![\w.])\d{1,2}\[", "[", line)) for page, line in lines]
 
     def starts(text: str) -> list[Start]:
-        found = []
-        pattern = r"(?m)^\[?(\d{1,3}[A-Z]{0,3})\. ?((?!\()[A-Z\[“][^—]{3,260}?)\.? ?(?:—|––|–|\.-)"
-        for m in re.finditer(pattern, text):
-            found.append((m.start(), m.end(), m.group(1), m.group(2)))
+        # A lookahead, so that a stray "3. Subs. by Act 23" can't swallow the section after it.
+        heading = r"(?!\()[A-Za-z\[“][^—―]{3,260}?"
+        number = (
+            r"\[?(?:\d(?=\d{3}\.))?(\d{1,3}[A-Z]{0,3})(?: ?\.—?|(?<=\[\d\d)(?= [A-Z]))\s?"  # "1151." is note 1, s. 151
+        )
+        dash = r"\.? ?(?:—|―|––|–|\.-|(?<=\. )(?=\(1\)))"
+        pattern = rf"(?m)^(?=({number}({heading}){dash}))"
+        found = [(m.start(), m.end(1), m.group(2), m.group(3)) for m in re.finditer(pattern, text)]
         ordinals = "FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH"
-        return _with_schedules(found, _schedules(text, rf"(?m)^\[?(?:THE )?({ordinals})? ?SCHEDULE\b.*$"))
+        schedule = rf"(?m)^\[?(?:THE )?({ordinals})? ?SCHEDULE\b"
+        # Numbered entries in a schedule are not sections, so stop at its heading.
+        body_end = re.search(rf"{schedule}\.?\]?$", text)
+        if body_end:
+            found = [item for item in found if item[0] < body_end.start()]
+        return _with_schedules(found, _schedules(text, rf"{schedule}.*$"))
 
     sections = _build(lines, starts)
     for section in sections:
         section.heading = section.heading.strip("[] ")
     return sections
-
-
-def india_gazette(path: Path, pages=None) -> list[Section]:
-    """Gazette prints put each section's title in the outer margin."""
-    lines = _read_lines(path, box=lambda w, h: (114, 40, 481, h - 82), pages=pages)
-    lines = _drop(lines, r"^[_ ]+$", r"^THE GAZETTE OF INDIA")
-    lines = _after(lines, r"^BE it enacted")
-    ends = [i for i, (_, line) in enumerate(lines) if line.startswith("STATEMENT OF OBJECTS")]
-    lines = lines[: ends[0]] if ends else lines
-    titles = _margin_titles(path, pages)
-
-    def starts(text: str) -> list[Start]:
-        found = []
-        for m in re.finditer(r"(?m)^(\d{1,3})\. ?(?=\(|[A-Z“])", text):
-            found.append((m.start(), m.end(), m.group(1), titles.get(m.group(1), "")))
-        return _with_schedules(found, _schedules(text, r"(?m)^(?:THE )?(FIRST|SECOND|THIRD)? ?SCHEDULE$"))
-
-    return _build(lines, starts)
-
-
-def _margin_titles(path: Path, pages=None) -> dict[str, str]:
-    titles: dict[str, str] = {}
-    expected = 1
-    pdf = pdfium.PdfDocument(path)
-    first, last = pages or (1, len(pdf))
-    for number in range(first, min(last, len(pdf)) + 1):
-        page = pdf[number - 1]
-        text_page = page.get_textpage()
-        body, margin = [], []
-        for i in range(text_page.count_rects()):
-            left, bottom, right, top = text_page.get_rect(i)
-            text = text_page.get_text_bounded(left, bottom, right, top).strip()
-            if not text or bottom < 40 or top > page.get_height() - 82:
-                continue
-            if 130 <= left <= 162 and re.match(r"^\d{1,3}\.", text):
-                body.append((top, int(re.match(r"\d+", text).group())))
-            elif (right < 114 or left > 479) and re.search(r"[A-Za-z]", text):
-                margin.append((top, left, text))
-        body.sort(reverse=True)
-        margin.sort(key=lambda item: (-item[0], item[1]))
-        section_tops = [(top, n) for top, n in body if expected <= n <= expected + 6]
-        if section_tops:
-            expected = section_tops[-1][1] + 1
-        for i, (top, n) in enumerate(section_tops):
-            floor = section_tops[i + 1][0] if i + 1 < len(section_tops) else 0
-            words = [text for y, _, text in margin if top + 4 >= y > floor + 4]
-            title = re.sub(r"\s+", " ", " ".join(words))
-            title = re.split(r"(?<=[a-z])\. ", title + " ")[0]
-            titles[str(n)] = title.strip(" .")[:160]
-        text_page.close()
-        page.close()
-    pdf.close()
-    return titles
 
 
 PARSERS: dict[str, Callable] = {
@@ -569,7 +562,6 @@ PARSERS: dict[str, Callable] = {
     "australia_plain": australia_plain,
     "eu": eu,
     "india": india,
-    "india_gazette": india_gazette,
 }
 
 

@@ -13,8 +13,8 @@ India and the European Union.
 ## What makes it careful
 
 - **It answers from the law it holds, not from memory.** Every rule in an answer
-  points to a numbered source. You can open the exact text, with the section,
-  page and date of the copy.
+  points to a numbered source. You can open the exact text, with the section
+  number, the date of the copy and a link to the official version.
 - **Code checks the model.** Source numbers that don't exist are removed. If the
   answer names a section that wasn't in its sources, the page says so.
 - **It says when it doesn't know.** If the library has no law on the question,
@@ -97,7 +97,7 @@ what the person wrote
 | --- | --- |
 | `app.py` | The page |
 | `src/pipeline/` | The steps above, the prompts, limits and safety notices |
-| `src/library/` | Turns PDFs into citable sections and builds the index |
+| `src/library/` | Turns official files into citable sections and builds the index |
 | `data/sources.json` | Every law in the library, its date and official link |
 | `index/` | The built index |
 | `evals/` | Questions with known answers, to measure the search |
@@ -105,11 +105,22 @@ what the person wrote
 ## The library
 
 `data/sources.json` is the list of record, and the page shows it to visitors.
-A test opens every PDF and checks that it really is the law it claims to be.
+A test opens every file and checks that it really is the law it claims to be.
+
+| Country | What is there | Text as of |
+| --- | --- | --- |
+| United Kingdom | 28 Acts: work, renting, consumer, family, crime, driving, data | 30 December 2026 |
+| India | 25 central Acts, including the 2023 criminal laws and three labour codes | 2025 to 2026 |
+| Canada | 8 federal statutes and the Constitution | July 2025 (Constitution: 2013) |
+| United States | Titles 18, 21, 29, part of 42, and the criminal procedure rules | 2025 |
+| European Union | GDPR, AI Act, product safety, climate | as first published |
+| Australia | Commonwealth Criminal Code, volume 1 | February 2025 |
 
 To add or replace a law:
 
-1. Save the official PDF in `data/<country>/`.
+1. Save the official file in `data/<country>/`. For the UK that is the
+   `data.xml` version from legislation.gov.uk, compressed with `gzip`. Elsewhere
+   it is the official PDF.
 2. Add it to `data/sources.json`, with the date of the text and the parser that
    fits its layout.
 3. Rebuild that country. Only new passages are embedded, so this is quick.
@@ -124,15 +135,22 @@ python -m src.library.build india
 
 4. Add a question about it to `evals/retrieval.json`.
 
+Laws change. Plan to refresh the library a few times a year, and update the dates.
+When a change is in force but the official text doesn't show it yet, add an
+`updates` entry to the source. Two are there now: the end of section 21 evictions
+and the six-month rule for unfair dismissal from 1 January 2027.
+
 ### Known gaps
 
 - **United States, Canada and Australia:** federal law only. Most rent, family,
-  traffic and injury questions are decided by state or provincial law.
-- **United Kingdom:** nothing yet on renting, divorce, consumer rights or unfair
-  dismissal. Two Acts are the text as first passed, and are marked as outdated.
-- **India:** nothing yet on consumer, marriage, labour (beyond a wages bill),
-  limitation or right to information law. See `data/misfiled/README.md`.
-- **Australia:** only the Commonwealth Criminal Code, volume 1.
+  traffic and injury questions are decided by state or provincial law, so the
+  answer will often be that the library has nothing.
+- **United Kingdom:** nothing on immigration, tax, wills or benefits. Mostly the
+  law of England and Wales. legislation.gov.uk can lag behind the newest changes.
+- **India:** no state law, so nothing on most rent control. Nothing on succession,
+  Muslim or Christian marriage, or the Indian Penal Code, which still applies to
+  offences before 1 July 2024.
+- **Australia:** only volume 1 of the Criminal Code, so not hacking or drugs.
 
 ## Check your changes
 
@@ -144,13 +162,18 @@ ruff check . && pytest -q
 python -m evals.run
 ```
 
-The second command measures the search on 54 questions. Last result: the right
-section was in the top 8 for 42 of 42 questions the library covers. For 12 it
-does not cover, the search returned nothing for 3, and loosely related law for 9.
-Then it is up to the model to say that nothing fits, so test that by hand with the
-model you choose.
+The second command measures the search on 81 questions. Last result: the right
+section was in the top 8 for 68 of 68 questions the library covers when searched in
+statute wording, which is what the model writes, and for 54 of 68 in the person's
+own words, which is only the fallback. The search settings were tuned on these same
+questions, so expect somewhat less on new ones. For 13 questions the library does
+not cover, the search returned nothing for 3 and loosely related law for 10. Then it
+is up to the model to say that nothing fits, so test that by hand with the model you
+choose.
 
 ## Credits
 
-Statutes belong to their governments and publishers. Built with Streamlit, FAISS,
+UK text contains public sector information licensed under the
+[Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
+Other statutes belong to their governments and publishers. Built with Streamlit, FAISS,
 SQLite and FastEmbed.

@@ -20,11 +20,29 @@ def words(section: ex.Section) -> str:
 @pytest.mark.parametrize(
     ("country", "source_id", "number", "heading", "quote"),
     [
-        ("uk", "data6", "2", "Fraud by false representation", "dishonestly makes a false representation"),
-        ("uk", "data", "3", "General duties of employers and self-employed", "conduct his undertaking"),
-        ("uk", "data1", "11", "personal injuries", "damages for negligence, nuisance or breach of duty"),
-        ("uk", "data5", "47", "Assault occasioning bodily harm", "assault occasioning actual bodily harm"),
-        ("uk", "data7", "16", "Witnesses eligible for assistance", "eligible for assistance"),
+        ("uk", "fraud_act_2006", "2", "Fraud by false representation", "dishonestly makes a false representation"),
+        (
+            "uk",
+            "health_and_safety_at_work_act_1974",
+            "3",
+            "General duties of employers and self-employed",
+            "conduct his undertaking",
+        ),
+        ("uk", "limitation_act_1980", "11", "personal injuries", "damages for negligence, nuisance or breach of duty"),
+        (
+            "uk",
+            "offences_against_the_person_act_1861",
+            "47",
+            "Assault occasioning bodily harm",
+            "assault occasioning actual bodily harm",
+        ),
+        (
+            "uk",
+            "youth_justice_and_criminal_evidence_act_1999",
+            "16",
+            "Witnesses eligible for assistance",
+            "eligible for assistance",
+        ),
         ("canada", "constitution_act_1982", "10", "Arrest or detention", "retain and instruct counsel"),
         ("canada", "canadian_human_rights_act", "7", "Employment", "refuse to employ"),
         ("canada", "canada_labour_code", "240", "Complaint", "considers the dismissal to be unjust"),
@@ -62,6 +80,42 @@ def test_schedules_are_not_cited_as_the_last_section():
     pipeda = load("canada", "piped_act")
     assert "Accountability" in words(pipeda["Schedule 1"])
     assert "Accountability" not in words(pipeda["51"])
+
+
+def test_partly_repealed_sections_say_so():
+    """Section 21 "no fault" evictions ended for most private tenants in 2026, but the words are still printed."""
+    housing = load("uk", "housing_act_1988")
+    assert "repealed for certain cases since 1.5.2026 by the Renters’ Rights Act 2025" in housing["21"].heading
+    assert "repealed" not in housing["7"].heading
+
+
+def test_text_an_act_inserts_elsewhere_is_not_its_own_section():
+    renters = load("uk", "renters_rights_act_2025")
+    assert "Terms of an assured tenancy are of no effect" in words(renters["1"])
+    assert "4A" not in renters
+
+
+def test_short_uk_titles_get_context():
+    assert load("uk", "employment_rights_act_1996")["98"].heading == "Right not to be unfairly dismissed: General"
+
+
+@pytest.mark.parametrize(
+    ("source_id", "last"),
+    [("bharatiya_nyaya_sanhita_2023", 358), ("bharatiya_nagarik_suraksha_sanhita_2023", 531), ("pocso_act_2012", 46)],
+)
+def test_no_indian_section_is_lost(source_id, last):
+    """A lost section gets quoted under the number of the one before it."""
+    assert {str(n) for n in range(1, last + 1)} <= set(load("india", source_id))
+
+
+def test_indian_footnote_marks_do_not_change_section_numbers():
+    assert "Care to be taken by bailee" in load("india", "indian_contract_act_1872")["151"].heading
+
+
+def test_indian_limitation_periods_are_in_the_schedule():
+    limitation = load("india", "limitation_act_1963")
+    assert list(limitation)[-1] == "Schedule"
+    assert "money lent. Three years. When the loan is made" in words(limitation["Schedule"])
 
 
 def test_longest_run_ignores_a_stray_number():
