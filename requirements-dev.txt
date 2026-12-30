@@ -1,0 +1,5 @@
+# For building the index, running the tests and linting.
+-r requirements.txt
+pypdfium2==5.16.1
+pytest==9.2.0
+ruff==0.17.8
