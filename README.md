@@ -1,152 +1,189 @@
-# 🧑‍⚖️ LegalChatbot — RAG-powered multi-country legal assistant
+# LegalChatbot
 
-LegalChatbot is a Streamlit app and modular pipeline that helps users describe a legal situation and receive a **country-aware** summary with references to the underlying texts. It uses Retrieval-Augmented Generation (RAG), a lightweight **domain classifier**, an **intake loop** to collect missing details, and a **FAISS** vector index per country.
+Describe a legal problem in your own words. LegalChatbot asks for any missing
+details, finds the sections of law that apply, and explains them in plain
+language with the law quoted next to the answer.
 
-> **Disclaimer:** This tool is for educational and engineering purposes only and is **not** a substitute for professional legal advice.
+It covers selected laws of the United States, United Kingdom, Canada, Australia,
+India and the European Union.
 
----
+> General information, not legal advice. It can be wrong. Check anything
+> important with a lawyer or a legal aid office.
 
-## ✨ Features
-- **Multi-country corpus**: place country-specific PDFs or TXT files under `data/<country>/` such as `usa`, `india`, `uk`, `canada`, `australia`, `eu`.
-- **RAG pipeline**: HuggingFace embeddings → FAISS vector store → LangChain retrieval.
-- **Domain classification (multi-label)**: routes a case to one or more legal domains.
-- **Intake & follow-ups**: asks clarifying questions to fill missing fields before reasoning.
-- **Reasoner**: composes a final answer grounded in retrieved passages.
-- **Modular design**: each stage lives under `src/pipeline/` for easy iteration and testing.
----
+## What makes it careful
 
-## 🚀 Quick start
+- **It answers from the law it holds, not from memory.** Every rule in an answer
+  points to a numbered source. You can open the exact text, with the section
+  number, the date of the copy and a link to the official version.
+- **Code checks the model.** Source numbers that don't exist are removed. If the
+  answer names a section that wasn't in its sources, the page says so.
+- **It says when it doesn't know.** If the library has no law on the question,
+  the answer says that first.
+- **Urgent help comes first.** Signs of danger, abuse, a child at risk or
+  self-harm bring up local emergency numbers, even if the model is down.
+- **It doesn't keep what people type.** Nothing is saved or logged by the app.
+  Messages do go to the AI provider to write the reply.
 
-### 1) Environment
-- Python **3.10+** recommended.
-- Create a virtual environment and install **one** of the following sets.
+## Run it
 
-**A) Legacy path** — keep old LangChain import paths  
-Install:
-~~~bash
-pip install -r requirements-legacy.txt
-~~~
+You need Python 3.11 or newer and an OpenAI API key.
 
-**B) Modern path (recommended)** — migrate to `langchain-community` and `langchain-huggingface`  
-Install:
-~~~bash
-pip install -r requirements-modern.txt
-~~~
-> See the **LangChain migration** notes below to update imports.
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
 
-### 2) Configure secrets
-Create a `.env` file in the repo root:
-~~~env
-OPENAI_API_KEY=sk-...
-# Optional, defaults to "embeddings" if not set
-EMBEDDING_PATH=embeddings
-~~~
+Put your key in `.env`, then:
 
-### 3) Add data
-Put your source files here <PDF and/or .txt files>:
-data/
-usa/
-india/
-uk/
-canada/
-australia/
-eu/
-
-
-### 4) Build embeddings
-**Option 1 — Module entrypoint (if available in your copy):**
-~~~bash
-python -m src.pipeline.encoder            # ingest all countries found under data/
-# or a single country
-python -m src.pipeline.encoder --country usa
-~~~
-
-**Option 2 — Small helper script:**
-~~~python
-# scripts/build_embeddings.py
-from src.pipeline.encoder import ingest_country_laws, ingest_all
-
-# EITHER: build a single country
-ingest_country_laws("usa", data_dir="data", out_dir="embeddings")
-
-# OR: build everything found under data/
-ingest_all(data_dir="data", out_dir="embeddings")
-~~~
-Then run:
-~~~bash
-python scripts/build_embeddings.py
-~~~
-
-### 5) Run the app
-~~~bash
+```bash
 streamlit run app.py
-~~~
-Open the local URL shown by Streamlit and try a prompt like:  
-> “I was stopped for speeding in New York, what are the penalties and what should I do?”
+```
 
----
+The first question downloads a small embedding model (about 70 MB).
 
-## 🧠 How it works
-1. **Domain classification** (`domain_classifier.py`)  
-   The LLM returns a list of likely legal domains such as `traffic`, `immigration`, `family_law`.
-2. **Intake parsing and follow-ups** (`intake_parser.py`, `missing_info_handler.py`)  
-   Intake is normalized to structured JSON. Missing fields trigger brief follow-up questions.
-3. **Retrieval** (`encoder.py`, `retriever.py`)  
-   Documents are embedded with a Sentence-Transformer and stored in **FAISS**. Retrieval pulls the top-k relevant chunks.
-4. **Reasoning** (`reasoner.py`, `intake_formatter.py`)  
-   A final response is assembled with references to retrieved passages.
+### Settings
 
----
+| Name | Default | What it does |
+| --- | --- | --- |
+| `OPENAI_API_KEY` | none, required | Key for the AI provider |
+| `LLM_MODEL` | `gpt-6-luna` | Model that reads questions and writes answers |
+| `OPENAI_BASE_URL` | OpenAI | Any OpenAI-compatible service, such as Groq |
+| `LLM_PROVIDER_NAME` | `OpenAI` | Name shown in the privacy note. Keep it true |
+| `CONTACT_EMAIL` | none | Shown in the privacy note |
+| `MAX_QUESTIONS_PER_SESSION` | 15 | Limit for one conversation |
+| `MAX_QUESTIONS_PER_DAY` | 300 | Limit for the whole site |
+| `MAX_INPUT_CHARS` | 4000 | Longest message accepted |
 
-## 🔁 LangChain migration notes
-If you choose the **modern** requirements, update your imports:
-~~~python
-# OLD (legacy)
-from langchain.vectorstores import FAISS
-from langchain.embeddings import HuggingFaceEmbeddings
+## Put it online
 
-# NEW (modern)
-from langchain_community.vectorstores import FAISS
-from langchain_huggingface import HuggingFaceEmbeddings
-~~~
-Keep `langchain` itself on a current version as in `requirements-modern.txt`.
+**Streamlit Community Cloud** is free and works straight from GitHub:
 
----
+1. Go to [share.streamlit.io](https://share.streamlit.io), choose this repository and `app.py`.
+2. Under Advanced settings pick Python 3.12, and add `OPENAI_API_KEY = "..."` to Secrets.
+3. Deploy.
 
-## 🛡️ Security and robustness
-- Avoid using `eval()` on LLM outputs. Prefer strict JSON:
-  ~~~python
-  import json
-  result = json.loads(model_output)  # after instructing the model to return JSON
-  ~~~
-- Be careful with `allow_dangerous_deserialization=True` when calling `FAISS.load_local(...)`. Only load your **own** indexes.
-- Redact or avoid storing user PII in logs or prompt traces.
+**Docker** works on any host that runs containers. The app listens on `$PORT`
+and reports its health at `/_stcore/health`.
 
----
+```bash
+docker build -t legalchatbot .
+```
 
-## 🧪 Troubleshooting
-- **Deprecation warnings with LangChain ≥0.2**: switch to the modern import paths above.
-- **FAISS version mismatch**: rebuild indexes after upgrading `faiss-cpu`.
-- **CPU vs GPU**: default is CPU. If you installed GPU FAISS by mistake, pin to `faiss-cpu`.
-- **Long PDFs**: adjust chunk sizes such as 800–1200 characters with 100–200 overlap. Try top-k between 4 and 8.
-- **Streamlit not launching**: ensure you run from the repo root and the virtual environment is activated.
+```bash
+docker run -p 8501:8501 --env-file .env legalchatbot
+```
 
----
+Before you share the link:
 
-## 🗺️ Roadmap
-- Add more countries and domain-specific prompt packs.
-- Strict JSON schemas for all module inputs and outputs.
-- Evaluation harness for retrieval hit rate, groundedness, and answer quality.
-- Optional REST API wrapper around the pipeline.
+- Set a monthly spending limit with your AI provider. The daily cap in the app is
+  held in memory, so it resets when the app restarts.
+- Ask a few real questions for each country and read the sources.
+- Have a lawyer look at the notices, above all if you plan to charge.
 
----
+## How it works
 
-## 🤝 Contributing
-Pull requests and issues are welcome. Open a discussion if you want to add a new country or domain taxonomy.
+```
+what the person wrote
+   -> intake.py      one model call: facts, area of law, search phrases, missing details
+   -> (one round of follow-up questions, which can be skipped)
+   -> retriever.py   search by meaning (FAISS) and by words (SQLite), then merge
+   -> answer.py      one model call: an answer written only from the sources found
+   -> citations.py   plain code checks every source number and section
+```
 
+| Path | What is there |
+| --- | --- |
+| `app.py` | The page |
+| `src/pipeline/` | The steps above, the prompts, limits and safety notices |
+| `src/library/` | Turns official files into citable sections and builds the index |
+| `data/sources.json` | Every law in the library, its date and official link |
+| `index/` | The built index |
+| `evals/` | Questions with known answers, to measure the search |
 
----
+## The library
 
-## 🙏 Acknowledgments
-- LangChain, FAISS, Sentence-Transformers  
-- All referenced legal texts belong to their respective publishers or governments.
+`data/sources.json` is the list of record, and the page shows it to visitors.
+A test opens every file and checks that it really is the law it claims to be.
+
+| Country | What is there | Text as of |
+| --- | --- | --- |
+| United Kingdom | 28 Acts: work, renting, consumer, family, crime, driving, data | 30 December 2026 |
+| India | 25 central Acts, including the 2023 criminal laws and three labour codes | 2025 to 2026 |
+| Canada | 8 federal statutes and the Constitution | July 2025 (Constitution: 2013) |
+| United States | Titles 18, 21, 29, part of 42, and the criminal procedure rules | 2025 |
+| European Union | GDPR, AI Act, product safety, climate | as first published |
+| Australia | Commonwealth Criminal Code, volume 1 | February 2025 |
+
+To add or replace a law:
+
+1. Save the official file in `data/<country>/`. For the UK that is the
+   `data.xml` version from legislation.gov.uk, compressed with `gzip`. Elsewhere
+   it is the official PDF.
+2. Add it to `data/sources.json`, with the date of the text and the parser that
+   fits its layout.
+3. Rebuild that country. Only new passages are embedded, so this is quick.
+
+```bash
+pip install -r requirements-dev.txt
+```
+
+```bash
+python -m src.library.build india
+```
+
+4. Add a question about it to `evals/retrieval.json`.
+
+Laws change. Plan to refresh the library a few times a year, and update the dates.
+When a change is in force but the official text doesn't show it yet, add an
+`updates` entry to the source. Two are there now: the end of section 21 evictions
+and the six-month rule for unfair dismissal from 1 January 2027.
+
+### Known gaps
+
+- **United States, Canada and Australia:** federal law only. Most rent, family,
+  traffic and injury questions are decided by state or provincial law, so the
+  answer will often be that the library has nothing.
+- **United Kingdom:** nothing on immigration, tax, wills or benefits. Mostly the
+  law of England and Wales. legislation.gov.uk can lag behind the newest changes.
+- **India:** no state law, so nothing on most rent control. Nothing on succession,
+  Muslim or Christian marriage, or the Indian Penal Code, which still applies to
+  offences before 1 July 2024.
+- **Australia:** only volume 1 of the Criminal Code, so not hacking or drugs.
+
+## Check your changes
+
+```bash
+ruff check . && pytest -q
+```
+
+```bash
+python -m evals.run
+```
+
+The second command measures the search on 81 questions. Last result: the right
+section was in the top 8 for 68 of 68 questions the library covers when searched in
+statute wording, which is what the model writes, and for 54 of 68 in the person's
+own words, which is only the fallback. The search settings were tuned on these same
+questions, so expect somewhat less on new ones. For 13 questions the library does
+not cover, the search returned nothing for 3 and loosely related law for 10. Then it
+is up to the model to say that nothing fits.
+
+The last check uses the real model, so it needs your key and costs a few cents. Run it
+before you launch, and whenever you change the prompts or the model:
+
+```bash
+python -m evals.live
+```
+
+It sends 14 questions through the same steps as the app, and checks for the right law,
+the right warning, or an honest "we don't have that". Read the answers it saves in
+`evals/live_answers.md` too.
+
+## Credits
+
+UK text contains public sector information licensed under the
+[Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
+Other statutes belong to their governments and publishers. Built with Streamlit, FAISS,
+SQLite and FastEmbed.

@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FASTEMBED_CACHE_PATH: ${{ github.workspace }}/.models
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - uses: actions/cache@v4
+        with:
+          path: .models
+          key: embedding-model-${{ hashFiles('src/library/embedder.py') }}
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: pytest -q
+      - name: Search quality
+        run: python -m evals.run
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t legalchatbot .
+      - name: Start it and wait until it is healthy
+        run: |
+          docker run -d --name app -p 8501:8501 -e OPENAI_API_KEY=not-a-real-key legalchatbot
+          for _ in $(seq 30); do curl -fsS localhost:8501/_stcore/health && exit 0; sleep 2; done
+          docker logs app; exit 1

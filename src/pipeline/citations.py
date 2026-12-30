@@ -1,0 +1,65 @@
+"""Check an answer against the sources it was given.
+
+A model told to cite only its sources mostly does. For a legal tool "mostly"
+isn't enough, so the finished answer is checked by plain code: source numbers
+that don't exist are removed, and any section it names that we didn't supply is
+reported to the reader.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from .retriever import Passage
+
+_NUMBER = r"\d+[A-Za-z]{0,2}(?:[.\-–]\d+[A-Za-z]{0,2})*"
+_CITATION = re.compile(r"\[(\d{1,3}(?:\s*[,;]\s*\d{1,3})*)\](?!\()")
+_REFERENCE = re.compile(
+    rf"(?:\b(?:sections?|sec\.|ss?\.|articles?|art\.|clauses?|rules?)\s*|§+\s*)({_NUMBER})"
+    # The lookahead keeps "section 5 and 30 days" and "§ 207 and 29 U.S.C." from reading as lists.
+    rf"((?:\s*(?:,|and|or|to|&)\s*{_NUMBER}\b(?!\s*(?:U\.S\.C|days?|weeks?|months?|years?|hours?|per|%)))*)",
+    re.IGNORECASE,
+)
+
+
+_UNITS = {"article": "Article", "art": "Article", "rule": "Rule", "clause": "Clause", "§": "§"}
+
+
+@dataclass(frozen=True)
+class CheckedAnswer:
+    text: str
+    cited: list[int]  # source numbers used, starting at 1, in order of first use
+    unsupported: list[str]  # provisions named in the answer but absent from the sources
+
+
+def check_answer(text: str, passages: list[Passage]) -> CheckedAnswer:
+    cited: list[int] = []
+
+    def keep_real(match: re.Match) -> str:
+        numbers = [int(n) for n in re.findall(r"\d+", match.group(1))]
+        real = [n for n in numbers if 1 <= n <= len(passages)]
+        cited.extend(n for n in real if n not in cited)
+        return "".join(f"[{n}]" for n in real)
+
+    cleaned = _CITATION.sub(keep_real, text)
+    cleaned = re.sub(r"[ \t]+([.,;:])(?=\s|$)", r"\1", cleaned)
+    cleaned = cleaned.replace("![", "[")  # an answer has no reason to load an image
+    return CheckedAnswer(cleaned.strip(), cited, _unsupported(cleaned, passages))
+
+
+def _unsupported(text: str, passages: list[Passage]) -> list[str]:
+    known: set[str] = set()
+    for passage in passages:
+        known.add(passage.number.lower())
+        known.update(n.lower() for n in re.findall(_NUMBER, f"{passage.heading} {passage.text}"))
+    missing: list[str] = []
+    for match in _REFERENCE.finditer(text):
+        first, rest = match.group(1), match.group(2) or ""
+        word = re.match(r"[A-Za-z§]+", match.group(0)).group(0).rstrip("s").lower()
+        unit = _UNITS.get(word, "Section")
+        for number in [first, *re.findall(_NUMBER, rest)]:
+            name = f"{unit} {number}"
+            if number.lower() not in known and name not in missing:
+                missing.append(name)
+    return missing

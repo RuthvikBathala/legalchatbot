@@ -1,9 +1,21 @@
-# Ignore virtual envs and config
-venv/
-__pycache__/
+# Secrets
 .env
-*.pyc
+.streamlit/secrets.toml
 
-# Ignore system files
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Written by evals/live.py
+evals/live_answers.md
+
+# Downloaded embedding model
+.models/
+
+# System files
 .DS_Store
 Thumbs.db

@@ -1,0 +1,9 @@
+# What the app needs to run. After editing, refresh requirements.txt with:
+#   uv pip compile requirements.in --universal --python-version 3.11 -o requirements.txt
+faiss-cpu
+fastembed
+numpy
+openai
+pydantic
+python-dotenv
+streamlit
