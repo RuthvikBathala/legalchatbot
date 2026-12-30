@@ -168,8 +168,18 @@ statute wording, which is what the model writes, and for 54 of 68 in the person'
 own words, which is only the fallback. The search settings were tuned on these same
 questions, so expect somewhat less on new ones. For 13 questions the library does
 not cover, the search returned nothing for 3 and loosely related law for 10. Then it
-is up to the model to say that nothing fits, so test that by hand with the model you
-choose.
+is up to the model to say that nothing fits.
+
+The last check uses the real model, so it needs your key and costs a few cents. Run it
+before you launch, and whenever you change the prompts or the model:
+
+```bash
+python -m evals.live
+```
+
+It sends 14 questions through the same steps as the app, and checks for the right law,
+the right warning, or an honest "we don't have that". Read the answers it saves in
+`evals/live_answers.md` too.
 
 ## Credits
 

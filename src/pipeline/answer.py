@@ -9,7 +9,14 @@ from src.library.sources import Country
 from .intake import Intake
 from .llm import LLM, Message
 from .prompts import load
-from .retriever import Passage
+from .retriever import Library, Passage
+
+
+def find_law(library: Library, intake: Intake, last_message: str) -> list[Passage]:
+    # The model's questions are often vague ("Is this an offence?") and would crowd out the right Act.
+    if queries := intake.search_queries or intake.legal_questions:
+        return library.search(queries, topics=intake.domains)
+    return library.search([last_message[:300]], topics=intake.domains, own_words=True)
 
 
 def format_sources(passages: list[Passage]) -> str:

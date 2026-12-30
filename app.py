@@ -7,7 +7,7 @@ import logging
 import streamlit as st
 
 from src.library.sources import Country, countries
-from src.pipeline.answer import stream_answer
+from src.pipeline.answer import find_law, stream_answer
 from src.pipeline.citations import CheckedAnswer, check_answer
 from src.pipeline.config import Settings, load_settings
 from src.pipeline.intake import DOMAINS, Intake, run_intake
@@ -287,11 +287,7 @@ def reply(country: Country, settings: Settings) -> None:
 
         with st.spinner("Looking up the law..."):
             library = get_library(country.code)
-            # The questions are often vague ("Is this an offence?") and would crowd out the right Act.
-            if queries := intake.search_queries or intake.legal_questions:
-                passages = library.search(queries, topics=intake.domains)
-            else:
-                passages = library.search([user_texts[-1][:300]], topics=intake.domains, own_words=True)
+            passages = find_law(library, intake, user_texts[-1])
 
         before = notes_before(country, intake)
         if before:
