@@ -15,8 +15,9 @@ India and the European Union.
 - **It answers from the law it holds, not from memory.** Every rule in an answer
   points to a numbered source. You can open the exact text, with the section
   number, the date of the copy and a link to the official version.
-- **Code checks the model.** Source numbers that don't exist are removed. If the
-  answer names a section that wasn't in its sources, the page says so.
+- **Code checks the model.** A statement that points to a source that doesn't
+  exist is marked "(no source)". If the answer names a section that wasn't in its
+  sources, the page says so.
 - **It says when it doesn't know.** If the library has no law on the question,
   the answer says that first.
 - **Urgent help comes first.** Signs of danger, abuse, a child at risk or

@@ -8,7 +8,7 @@ import streamlit as st
 
 from src.library.sources import Country, countries
 from src.pipeline.answer import find_law, stream_answer
-from src.pipeline.citations import CheckedAnswer, check_answer
+from src.pipeline.citations import NO_SOURCE, CheckedAnswer, check_answer
 from src.pipeline.config import Settings, load_settings
 from src.pipeline.intake import DOMAINS, Intake, run_intake
 from src.pipeline.limits import DailyLimit
@@ -122,6 +122,11 @@ def show_sources(passages: list[Passage], checked: CheckedAnswer) -> None:
         st.warning(
             f"This answer mentions {names}, which isn't in the sources below. Check it before you rely on it.",
             icon=":material/rule:",
+        )
+    if checked.unsourced:
+        st.warning(
+            f"Anything marked \"{NO_SOURCE}\" pointed to a source that doesn't exist. Don't rely on it.",
+            icon=":material/link_off:",
         )
     if not checked.cited:
         st.info(
