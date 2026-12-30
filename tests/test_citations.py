@@ -3,10 +3,18 @@ from conftest import make_passage
 from src.pipeline.citations import check_answer
 
 
-def test_real_citations_are_kept_and_invented_ones_removed():
-    checked = check_answer("This is fraud [1]. You get £500 [7].", [make_passage()])
-    assert checked.text == "This is fraud [1]. You get £500."
+def test_a_statement_with_an_invented_source_is_marked():
+    checked = check_answer("This is fraud [1]. You must claim within 14 days [7].", [make_passage()])
+    assert checked.text == "This is fraud [1]. You must claim within 14 days (no source)."
     assert checked.cited == [1]
+    assert checked.unsourced == 1
+
+
+def test_an_invented_source_beside_a_real_one_is_dropped():
+    for text in ("This is fraud [1][7].", "This is fraud [7] [1].", "This is fraud [1, 7]."):
+        checked = check_answer(text, [make_passage()])
+        assert "[1]" in checked.text and "7" not in checked.text
+        assert checked.unsourced == 0
 
 
 def test_grouped_citations():
@@ -51,4 +59,4 @@ def test_links_are_not_mistaken_for_citations():
 def test_no_sources():
     checked = check_answer("Only general background [1].", [])
     assert checked.cited == []
-    assert checked.text == "Only general background."
+    assert checked.text == "Only general background (no source)."

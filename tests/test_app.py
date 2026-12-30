@@ -164,3 +164,16 @@ def test_missing_key_is_explained_before_anyone_types(open_page, monkeypatch):
     assert "API key is missing" in page.warning[0].value
     assert page.chat_input[0].disabled
     assert all(button.disabled for button in page.main.button)
+
+
+def test_a_statement_with_an_invented_source_is_flagged(open_page):
+    llm = FakeLLM(answer="This may be fraud [1]. You must claim within 14 days [99].")
+    page = ask(agree(open_page(llm)), "I was tricked")
+    assert "You must claim within 14 days (no source)." in words(page)
+    assert any("doesn't exist" in warning.value for warning in page.warning)
+
+
+def test_child_help_shows_even_when_the_model_is_down(open_page):
+    llm = FakeLLM(error=LLMError("The assistant is busy."))
+    page = ask(agree(open_page(llm)), "My child is being hurt by his father")
+    assert any("0808 800 5000" in error.value for error in page.error)

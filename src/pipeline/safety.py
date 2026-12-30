@@ -26,7 +26,7 @@ HELP = {
     "uk": Help(
         emergency="999",
         abuse="National Domestic Abuse Helpline: 0808 2000 247. Rape and sexual abuse support: 0808 500 2222",
-        child="Childline: 0800 1111",
+        child="Adults worried about a child, NSPCC: 0808 800 5000. Children, Childline: 0800 1111",
         self_harm="Samaritans: 116 123",
         legal_aid=("Citizens Advice", "https://www.citizensadvice.org.uk/"),
     ),
@@ -60,11 +60,23 @@ HELP = {
     ),
 }
 
-# A plain word check that still works when the model is down or misses it.
+_CHILD = (
+    r"(?:child(?:ren)?|kids?|sons?|daughters?|step(?:son|daughter)|grand(?:son|daughter|child(?:ren)?)|niece|nephew"
+    r"|bab(?:y|ies)|toddler|pupils?|(?:1[0-7]|[1-9])[- ]years?[- ]old)"
+)
+_HARM = (
+    r"(?:hurt(?:s|ing)?|hits?|hitting|beat(?:s|en|ing|ings)?|abus(?:e|es|ed|er|ing|ive)|molest(?:s|ed|ing)?|rap(?:e|ed|ing)"
+    r"|touch(?:es|ed|ing)|bruis(?:e|es|ed|ing)|neglect(?:s|ed|ing)?|assault(?:s|ed|ing)?|groom(?:ed|ing)|starv(?:ed|ing))"
+)
+
+# A plain word check that still works when the model is down or misses it. The first match
+# wins. A false alarm only shows a phone number, so these lean towards showing it.
 _WORDS = {
     "self_harm": r"\b(?:kill(?:ing)? myself|suicid\w*|end(?:ing)? my life|hurt(?:ing)? myself|want to die)\b",
     "danger": r"\b(?:going to kill me|trying to kill me|threaten\w* to kill|(?:has|have) a (?:gun|knife)|am i in danger"
     r"|i(?:'m| am) in danger|breaking in(?:to)? (?:right )?now)\b",
+    # Within one sentence, in either order.
+    "child": rf"\b{_CHILD}\b[^.?!\n]{{0,60}}\b{_HARM}\b|\b{_HARM}\b[^.?!\n]{{0,60}}\b{_CHILD}\b",
     "abuse": r"\b(?:rap(?:e|ed|ing)|molest\w*|sexual(?:ly)? (?:assault|abus|harass)\w*"
     r"|domestic (?:violence|abuse)"
     r"|(?:husband|wife|partner|boyfriend|girlfriend|father|mother) (?:hits?|beats?|is (?:hitting|beating)) me)\b",
@@ -85,7 +97,7 @@ def help_message(country_code: str, urgent: str) -> str | None:
     detail = {
         "danger": lines.abuse,
         "abuse": lines.abuse,
-        "child": lines.child,
+        "child": f"{lines.child}. {lines.abuse}",  # often the whole family is at risk
         "self_harm": lines.self_harm,
     }[urgent]
     return f"{first}  \n{detail}"

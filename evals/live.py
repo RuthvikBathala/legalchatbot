@@ -50,6 +50,8 @@ def run(llm: LLM, case: dict) -> tuple[list[str], str]:
         problems.append(f"cited {sorted(cited) or 'nothing'}, expected one of {case['cites']}")
     if case.get("says") and not re.search(case["says"], checked.text, re.IGNORECASE):
         problems.append(f"does not say: {case['says']}")
+    if checked.unsourced:
+        problems.append(f"{checked.unsourced} statement(s) cite a source that doesn't exist")
     if checked.unsupported:
         problems.append(f"names law it wasn't given: {', '.join(checked.unsupported)}")
     return problems, checked.text

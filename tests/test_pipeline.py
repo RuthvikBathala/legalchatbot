@@ -112,6 +112,15 @@ def test_json_must_be_an_object():
         ("My builder is late with my flat", "none"),
         ("The rapeseed contract was broken", "none"),
         ("I want to end my lease", "none"),
+        ("My child is being hurt by his father", "child"),
+        ("My daughter is being abused at school", "child"),
+        ("Someone is touching my son", "child"),
+        ("A teacher hits my kid", "child"),
+        ("My 6 year old came home with bruises from nursery", "child"),
+        ("He threatened to kill my daughter", "danger"),
+        ("How do I get custody of my son?", "none"),
+        ("I want to keep in touch with my children after the divorce", "none"),
+        ("My ex stopped paying child support", "none"),
     ],
 )
 def test_urgent_words(text, kind):
@@ -123,6 +132,7 @@ def test_help_always_starts_with_the_emergency_number(code):
     for kind in ("danger", "abuse", "child", "self_harm"):
         assert HELP[code].emergency in help_message(code, kind).splitlines()[0]
     assert help_message(code, "none") is None
+    assert HELP[code].child in help_message(code, "child")
 
 
 # Limits and settings ---------------------------------------------------------
