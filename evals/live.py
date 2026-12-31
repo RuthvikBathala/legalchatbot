@@ -34,6 +34,7 @@ from src.assistant.agent import Answer, Assistant, Help, NotLegal, Step
 from src.assistant.config import load_settings
 from src.assistant.evidence import Ledger
 from src.assistant.llm import LLM, LLMError
+from src.assistant.tracing import Trace
 from src.library.search import Library
 from src.library.sources import countries
 
@@ -102,6 +103,11 @@ def check(case: dict, answer: Answer, ledger: Ledger) -> list[str]:
     return problems
 
 
+def _seconds(trace: Trace) -> float:
+    """Without the time spent waiting for a provider's limit to pass."""
+    return trace.seconds - sum(span.seconds for span in trace.spans if span.name == "wait")
+
+
 def summary(results: list[tuple[dict, Result]]) -> str:
     kinds: dict[str, list[bool]] = defaultdict(list)
     for case, result in results:
@@ -116,7 +122,7 @@ def summary(results: list[tuple[dict, Result]]) -> str:
         used = [a.trace.usage for a in answers]
         lines += [
             f"statements of law backed by a real quote: {confirmed}/{checked}, after correcting {corrected}",
-            f"typical answer: {median(a.trace.seconds for a in answers):.0f}s, "
+            f"typical answer: {median(_seconds(a.trace) for a in answers):.0f}s, "
             f"{median(sum(bool(s.model) for s in a.trace.spans) for a in answers):.0f} model calls, "
             f"{median(u.input for u in used):.0f} tokens in "
             f"({sum(u.cached for u in used) / max(1, sum(u.input for u in used)):.0%} cached), "
@@ -133,7 +139,7 @@ def main(argv: list[str] | None = None) -> int:
     wanted = options.parse_args(argv)
     settings = load_settings()
     try:
-        llm = LLM(settings)
+        llm = LLM(settings, patience=300)  # a free tier allows only a few calls a minute
     except LLMError as error:
         print(error)
         return 1

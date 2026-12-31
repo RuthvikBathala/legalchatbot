@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from collections.abc import Sequence
 from typing import TypeVar
 
@@ -38,6 +39,9 @@ _MESSAGES = {
 _ANOTHER_MODEL_MAY_WORK = {"model", "busy", "connection", "failed"}
 
 
+PATIENCE = 35  # seconds one call may wait for a limit on requests per minute to pass
+
+
 class LLMError(Exception):
     """Something went wrong with the model. str(error) is written for visitors."""
 
@@ -45,12 +49,13 @@ class LLMError(Exception):
 class LLM:
     """Safe to share between visitors."""
 
-    def __init__(self, settings: Settings, client: openai.OpenAI | None = None):
+    def __init__(self, settings: Settings, client: openai.OpenAI | None = None, patience: float = PATIENCE):
         if not settings.api_key and client is None:
             raise LLMError("The assistant isn't set up yet: its API key is missing.")
         if not settings.model:
             raise LLMError("The assistant isn't set up yet: LLM_MODEL has to name a model.")
         self.settings = settings
+        self.patience = patience
         self.client = client or openai.OpenAI(
             api_key=settings.api_key, base_url=settings.base_url, timeout=120, max_retries=2
         )
@@ -101,8 +106,9 @@ class LLM:
 
     def _run(self, request: Request, trace: Trace, name: str) -> Stream:
         models = list(dict.fromkeys(m for m in (request.model, self.settings.fallback_model) if m))
-        for model in models:
-            started = False
+        waited = 0.0
+        while models:
+            model, started = models.pop(0), False
             try:
                 with trace.span(name, model) as span:
                     wire = self._wire.stream(self.client, Request(**{**vars(request), "model": model}))
@@ -116,10 +122,18 @@ class LLM:
                         yield text
             except (openai.OpenAIError, httpx2.HTTPError) as error:
                 kind = _kind(error)
-                if started or model == models[-1] or kind not in _ANOTHER_MODEL_MAY_WORK:
+                pause = _asked_to_wait(error) if kind == "busy" and not models else None
+                if not started and pause is not None and waited + pause <= self.patience:
+                    log.warning("%s: over its limit, waiting %.0f seconds", model, pause)
+                    with trace.span("wait"):
+                        time.sleep(pause)
+                    waited += pause
+                    models = [model]
+                elif started or not models or kind not in _ANOTHER_MODEL_MAY_WORK:
                     log.error("%s: model call failed (%s)", model, kind)
                     raise LLMError(_MESSAGES[kind]) from error
-                log.warning("%s: model call failed (%s), trying %s", model, kind, models[-1])
+                else:
+                    log.warning("%s: model call failed (%s), trying %s", model, kind, models[0])
         raise AssertionError("unreachable")
 
 
@@ -161,6 +175,17 @@ def _reason(error: ValueError) -> str:
         first = error.errors()[0]
         return f"{'.'.join(map(str, first['loc']))}: {first['msg']}"
     return "it wasn't one valid JSON object"
+
+
+def _asked_to_wait(error: Exception) -> float | None:
+    """How many seconds the provider wants us to wait, if it says so. Some put it only in the message."""
+    if not isinstance(error, openai.APIStatusError):
+        return None
+    header = error.response.headers.get("retry-after", "")
+    said = re.search(r"(?:retry|try again) in (?:(\d+)m)?([\d.]+)s", what_it_said(error))
+    if re.fullmatch(r"\d+(\.\d+)?", header):
+        return float(header) + 1
+    return 60 * int(said[1] or 0) + float(said[2]) + 1 if said else None
 
 
 def _kind(error: Exception) -> str:

@@ -17,7 +17,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from .evidence import Ledger, show
+from .evidence import Deadline, Ledger, show
 from .llm import LLM, LLMError
 from .prompts import load
 from .tools import NUMBERS
@@ -153,8 +153,7 @@ def _is_known(day: Day, known: Iterable[Day]) -> bool:
     return any(day[:2] == other[:2] and (None in (day[2], other[2]) or day[2] == other[2]) for other in known)
 
 
-_NUMBERS = {word: str(i) for i, word in enumerate(NUMBERS)} | {"thirty": "30", "sixty": "60", "ninety": "90"}
-_PERIOD = re.compile(rf"\b(\d+|{'|'.join(_NUMBERS)})[\s-]+(?:\w+\s+)?(day|week|month|year)s?\b", re.IGNORECASE)
+_PERIOD = re.compile(rf"\b(\d+|{'|'.join(NUMBERS)})[\s-]+(?:\w+\s+)?(day|week|month|year)s?\b", re.IGNORECASE)
 _LEGAL = re.compile(
     r"\b(?:sections?|ss?\.|articles?|schedule|rule)\s*\d|§|\b(?:offence|offense|entitled|liable|imprison\w*)\b",
     re.IGNORECASE,
@@ -162,7 +161,7 @@ _LEGAL = re.compile(
 
 
 def _periods(text: str) -> set[tuple[str, str]]:
-    return {(_NUMBERS.get(n.lower(), n), unit.lower()) for n, unit in _PERIOD.findall(text)}
+    return {(str(NUMBERS.get(n.lower(), n)), unit.lower()) for n, unit in _PERIOD.findall(text)}
 
 
 @dataclass(frozen=True)
@@ -171,22 +170,27 @@ class Background:
 
     today: str = ""
     said: str = ""  # everything the person wrote
-    worked_out: tuple[str, ...] = ()  # results of the date tool
+    worked_out: tuple[Deadline, ...] = ()
 
     def __str__(self) -> str:
         parts = [f"TODAY: {self.today}", f"WHAT THE PERSON SAID\n{self.said}"]
         if self.worked_out:
-            parts.append("DATES WORKED OUT\n" + "\n".join(self.worked_out))
+            parts.append("DATES WORKED OUT\n" + "\n".join(d.text for d in self.worked_out))
         return "\n\n".join(parts)
 
     def explains(self, statement: str) -> bool:
-        """Whether a statement without a source really says nothing about the law: every date and
-        period in it is the person's own, and it names no section, offence or right."""
-        theirs = [*dates(self.today), *_typed_dates(self.said)]
+        """Whether a statement can do without a source: it names no section, offence or right, and every
+        date and period in it is the person's own, or a deadline that code worked out from the law."""
+        days, periods = [*dates(self.today), *_typed_dates(self.said)], _periods(self.said)
+        for deadline in self.worked_out:
+            last = deadline.last_day
+            if deadline.law and _is_known((last.month, last.day, last.year), dates(statement)):
+                days.append((last.month, last.day, last.year))
+                periods.add((str(deadline.amount), deadline.unit.removesuffix("s")))
         return (
             not _LEGAL.search(statement)
-            and all(_is_known(day, theirs) for day in dates(statement))
-            and _periods(statement) <= _periods(self.said)
+            and all(_is_known(day, days) for day in dates(statement))
+            and _periods(statement) <= periods
         )
 
 
@@ -295,6 +299,8 @@ def _check(
                 if n not in statement.cites:
                     texts[statement.id] = _before_full_stop(texts[statement.id], f"[{n}]")
                 continue
+            if not statement.cites and background.explains(statement.text):
+                continue  # backed by what the person said, or by a worked-out date
             reason = "The words said to back it are not in the source."
         else:
             reason = check.problem or "The sources don't say this."

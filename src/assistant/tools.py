@@ -18,13 +18,22 @@ from pydantic import BaseModel, Field, ValidationError
 from src.library.search import HOUSEKEEPING, Library, Passage
 from src.library.sources import Source
 
-from .evidence import GAP, Exhibit, Ledger, show
+from .evidence import GAP, Deadline, Exhibit, Ledger, show
 from .llm import strict_schema
 from .wires import ToolCall, ToolSpec
 
 RESULTS = 6
 PART_CHARS = 6000  # one part of a long section
-NUMBERS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
+_COUNT = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
+NUMBERS = {word: n for n, word in enumerate(_COUNT, start=1)} | {
+    "fourteen": 14,
+    "fifteen": 15,
+    "twenty-one": 21,
+    "twenty-eight": 28,
+    "thirty": 30,
+    "sixty": 60,
+    "ninety": 90,
+}
 
 
 class SearchLaw(BaseModel):
@@ -184,10 +193,11 @@ class Toolbox:
             end = _add(start, wanted.amount, wanted.unit)
         except (ValueError, OverflowError):
             return ToolResult("That isn't a date this can work with. Use YYYY-MM-DD.", "", ok=False)
-        why = ""
+        why, law = "", self._sets_limit(wanted.amount, wanted.unit)
         first_day_counts = wanted.first_day_counts
-        if not first_day_counts and (law := self._begins_with(wanted.amount, wanted.unit)):
-            first_day_counts, why = True, f" The first day counts, because {law} says “beginning with” or “on”."
+        # One day can decide a case, so the section's own words settle this, not the model.
+        if begins := self._sets_limit(wanted.amount, wanted.unit, r"\W+beginning\s+(?:with|on)\b"):
+            first_day_counts, why = True, f" The first day counts, because {begins} says “beginning with” or “on”."
         if first_day_counts:
             # A period that begins with the 5th ends on the 4th. One that begins with 31 August and would
             # end on 31 February has already been cut to the last day of the month, so it stays there.
@@ -200,7 +210,12 @@ class Toolbox:
             f"{wanted.amount} {wanted.unit} from {day_name(start)}: the last day is {day_name(end)} ({when}).{why} "
             "Weekends, holidays and extensions are not considered."
         )
-        self.ledger.dates.append(result)
+        if not law:
+            result += (
+                f" But no section you have read sets a limit of {wanted.amount} {wanted.unit}. Read the one that does, "
+                "or don't use this date."
+            )
+        self.ledger.dates.append(Deadline(result, end, wanted.amount, wanted.unit, law))
         return ToolResult(
             result,
             f"Worked out {wanted.amount} {wanted.unit} from {day_name(start)}",
@@ -208,12 +223,13 @@ class Toolbox:
 
     # Helpers ----------------------------------------------------------------
 
-    def _begins_with(self, amount: int, unit: str) -> str:
-        """The section that sets this very limit and counts its first day, such as "six months beginning
-        with". One day decides a case, so this isn't left to the model."""
-        number = f"(?:{amount}|{NUMBERS[amount]})" if amount < len(NUMBERS) else str(amount)
-        limit = re.compile(rf"\b{number}\s+{unit[:-1]}s?\W+beginning\s+(?:with|on)\b", re.IGNORECASE)
-        return next((exhibit.label for exhibit in self.ledger if limit.search(exhibit.text)), "")
+    def _sets_limit(self, amount: int, unit: str, then: str = "") -> str:
+        """The section read so far that speaks of a time this long, such as "six months"."""
+        number = "|".join([str(amount), *(word for word, value in NUMBERS.items() if value == amount)])
+        if amount == 1:
+            number += "|an?"
+        limit = re.compile(rf"\b(?:{number})[\s-]+(?:\w+\s+)?{unit[:-1]}s?\b{then}", re.IGNORECASE)
+        return next((e.label for e in self.ledger if limit.search(f"{e.text}\n{e.update}")), "")
 
     def present(self, passages: list[Passage]) -> str:
         """Add passages to the ledger and lay them out, without repeating text already shown."""

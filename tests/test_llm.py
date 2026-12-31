@@ -172,6 +172,36 @@ def test_a_signature_on_a_call_goes_back_with_it(server):
     ]
 
 
+def over_the_limit(text: str = "Please retry in 0.01s.") -> tuple:
+    return 429, json.dumps([{"error": {"code": 429, "message": text}}]).encode(), "application/json"
+
+
+def test_it_waits_when_the_provider_says_how_long(server, monkeypatch):
+    waits = []
+    monkeypatch.setattr("src.assistant.llm.time.sleep", waits.append)
+    handler, url = server
+    handler.replies += [over_the_limit("Please retry in 20.5s."), chat("Hello")]
+    text, _, trace = write(make_llm(url))
+    assert text == "Hello" and waits == [21.5] and "wait" in [span.name for span in trace.spans]
+
+    for too_long in ("Please retry in 50s.", "Please try again in 2m1.5s.", "Slow down."):
+        handler.replies.append(over_the_limit(too_long))
+        with pytest.raises(LLMError, match="busy"):
+            write(make_llm(url))
+    handler.replies += [over_the_limit("Please retry in 20s.")] * 2
+    with pytest.raises(LLMError, match="busy"):
+        write(make_llm(url))
+    assert waits == [21.5, 21.0]  # the second wait would have been too much
+
+
+def test_a_spare_model_is_tried_before_waiting(server, monkeypatch):
+    monkeypatch.setattr("src.assistant.llm.time.sleep", lambda seconds: pytest.fail("waited"))
+    handler, url = server
+    handler.replies += [over_the_limit(), chat("Hello")]
+    assert write(make_llm(url, fallback_model="spare"))[0] == "Hello"
+    assert [r["model"] for r in handler.requests] == ["main", "spare"]
+
+
 def test_a_refused_key_is_named_even_if_google_calls_it_a_bad_request(server):
     handler, url = server
     error = [{"error": {"code": 400, "message": "Please pass a valid API key", "status": "INVALID_ARGUMENT"}}]

@@ -128,7 +128,8 @@ def test_the_wording_of_the_law_decides_whether_the_first_day_counts(box):
     assert "Wednesday 19 May 2027" in result.text and "20 May" not in result.text
     assert "because Employment Rights Act 1996, Section 111 says" in result.text
     other = use(again, "calculate_deadline", start_date="2026-11-20", amount=5, unit="months", first_day_counts=False)
-    assert "20 April 2027" in other.text
+    assert "20 April 2027" in other.text and "no section you have read sets a limit of 5 months" in other.text
+    assert [bool(deadline.law) for deadline in again.ledger.dates[-2:]] == [True, False]
 
 
 @pytest.mark.parametrize(

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from datetime import date
 
 from src.library.search import Passage
 from src.library.sources import Source
@@ -52,10 +53,21 @@ class Exhibit:
         return self.source.update(self.number)
 
 
+@dataclass(frozen=True)
+class Deadline:
+    """A last day worked out by code."""
+
+    text: str  # as the model saw it
+    last_day: date
+    amount: int
+    unit: str  # "days", "weeks", "months" or "years"
+    law: str  # the section that sets a limit of this length, or "" if none has been read
+
+
 class Ledger:
     def __init__(self) -> None:
         self._by_key: dict[tuple[str, str], Exhibit] = {}
-        self.dates: list[str] = []  # deadlines worked out by code, which an answer may state
+        self.dates: list[Deadline] = []
 
     def add(self, passage: Passage) -> Exhibit:
         key = (passage.source.id, passage.number)

@@ -1,6 +1,9 @@
+from datetime import date
+
 import pytest
 from conftest import FakeLLM, ledger_of, make_passage
 
+from src.assistant.evidence import Deadline
 from src.assistant.llm import LLMError
 from src.assistant.tracing import Trace
 from src.assistant.verify import Background, Checks, Fixes, dates, find_quote, put_back, review, split_statements
@@ -106,17 +109,28 @@ def test_a_date_must_come_from_somewhere(answer, fine):
         ("Write to your employer and keep a copy.", True),
         ("Deadlines often exist, so ask a lawyer soon.", True),
         ("The main time limit is six months.", False),
-        ("The main deadline is 20 May 2027.", False),
+        ("The main deadline is 20 May 2027.", True),
+        ("Six months from 20 November 2026 ends on 20 May 2027.", True),
+        ("The main deadline is 19 May 2027.", False),
+        ("You have three months, until 20 May 2027.", False),
         ("Section 207B says you must try to settle first.", False),
         ("You are entitled to your job back.", False),
         ("Give them 14 days to reply.", False),
     ],
 )
 def test_law_without_a_source_is_caught_even_if_the_checker_waves_it_through(statement, fine):
-    background = Background(BACKGROUND.today, BACKGROUND.said, ("The last day is Thursday 20 May 2027.",))
+    worked_out = Deadline("The last day is 20 May 2027.", date(2027, 5, 20), 6, "months", "Some Act, Section 1")
+    background = Background(BACKGROUND.today, BACKGROUND.said, (worked_out,))
+    for verdict in (check(1, "no_rule", None, None), check(1, "supported", None, "the last day is 20 May 2027")):
+        result = review(FakeLLM(checks=[{"checks": [verdict]}]), statement, LEDGER, Trace(), background)
+        assert (result.doubtful == []) is fine
+
+
+def test_a_deadline_that_no_section_sets_is_not_trusted():
+    guess = Deadline("The last day is 20 May 2027.", date(2027, 5, 20), 6, "months", law="")
     llm = FakeLLM(checks=[{"checks": [check(1, "no_rule", None, None)]}])
-    result = review(llm, statement, LEDGER, Trace(), background)
-    assert (result.doubtful == []) is fine
+    result = review(llm, "The main deadline is 20 May 2027.", LEDGER, Trace(), Background("", "", (guess,)))
+    assert "(not confirmed)" in result.text
 
 
 # The review --------------------------------------------------------------------------
