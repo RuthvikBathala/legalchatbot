@@ -6,12 +6,14 @@
 Each country gets two plain files in index/<country>/:
   library.sqlite   the passages, their citations and a full-text index
   vectors.faiss    one embedding per passage
-Neither format can run code when it is opened, unlike the pickles used before.
+  places.json      which Part or Division each section is in, where the law prints that
+None of them can run code when it is opened, unlike the pickles used before.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sqlite3
 import tempfile
@@ -40,22 +42,24 @@ CREATE VIRTUAL TABLE search USING fts5(
 """
 
 
-def collect(country: Country) -> tuple[list[tuple], list[str]]:
-    """Return database rows and, in the same order, the text to embed."""
-    rows, texts = [], []
+def collect(country: Country) -> tuple[list[tuple], list[str], dict]:
+    """Return database rows, the text to embed in the same order, and {law: {place: [sections]}}."""
+    rows, texts, places = [], [], {}
     for source in country.sources:
         sections = extract(DATA_DIR / country.code / source.file, source.parser, source.pages)
         before = len(rows)
         for section in sections:
             if section.number in source.skip:
                 continue
+            if section.place:
+                places.setdefault(source.id, {}).setdefault(section.place, []).append(section.number)
             for page, text in section.chunks:
                 rows.append((len(rows), source.id, section.number, section.heading, page, text))
                 texts.append(f"{source.short}, {section.number}. {section.heading}\n{text}")
         if len(rows) == before:
             raise RuntimeError(f"No sections found in {source.file}. Is the parser right?")
         print(f"  {source.short}: {len(sections)} sections, {len(rows) - before} passages", flush=True)
-    return rows, texts
+    return rows, texts, places
 
 
 def previous_vectors(country: Country) -> dict[tuple[str, str, str, str], np.ndarray]:
@@ -73,10 +77,15 @@ def previous_vectors(country: Country) -> dict[tuple[str, str, str, str], np.nda
     return dict(zip(rows, index.reconstruct_n(0, index.ntotal), strict=True))
 
 
+def write_places(places: dict, out: Path) -> None:
+    """One Part or Division a line, so that a change can be read in a diff."""
+    (out / "places.json").write_text(json.dumps(places, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+
 def build(country: Country, fresh: bool = False) -> None:
     started = time.time()
     print(f"[{country.code}] reading", flush=True)
-    rows, texts = collect(country)
+    rows, texts, places = collect(country)
 
     # Embedding similar lengths together avoids padding and is much faster.
     known = {} if fresh else previous_vectors(country)
@@ -115,6 +124,7 @@ def build(country: Country, fresh: bool = False) -> None:
         connection.execute("VACUUM")
         connection.close()
         faiss.write_index(index, str(Path(folder) / "vectors.faiss"))
+        write_places(places, out)
         os.replace(database, out / "library.sqlite")
         os.replace(Path(folder) / "vectors.faiss", out / "vectors.faiss")
     print(f"[{country.code}] done: {len(rows)} passages in {time.time() - started:.0f}s", flush=True)

@@ -32,6 +32,7 @@ class Section:
     heading: str
     page: int
     chunks: list[tuple[int, str]] = field(default_factory=list)  # (page, text)
+    place: str = ""  # "Part III, Division XIV: Unjust Dismissal", which "this Division" refers to
 
 
 # --------------------------------------------------------------------------
@@ -123,6 +124,41 @@ def _chunk(body: str, start: int, page_at: Callable[[int], int]) -> list[tuple[i
     return [(page, text) for page, text in chunks if len(re.sub(r"[^A-Za-z]", "", text)) >= MIN_CHUNK_CHARS]
 
 
+_LEVELS = {"PART": 0, "CHAPTER": 1, "DIVISION": 1, "SECTION": 2}
+
+
+def _places(text: str) -> tuple[list[int], list[str]]:
+    """Where each Part, Chapter and Division starts, and how to name what follows it."""
+    offsets, names, current = [], [], {}
+    for m in re.finditer(
+        r"(?m)^(PART|CHAPTER|DIVISION|SECTION|Section(?=.*\n[A-Z])) ((?:[IVXL]+|\d+)[A-Z]?(?:\.\d+)?)$", text
+    ):
+        level = _LEVELS[m[1].upper()]
+        if level == 2 and 1 not in current:  # not a heading, but a line that happens to end "... Section 5"
+            continue
+        current = {k: v for k, v in current.items() if k < level} | {level: f"{m[1].title()} {m[2]}"}
+        offsets.append(m.start())
+        names.append(_place_name(list(current.values()), _place_title(text[m.end() + 1 : m.end() + 400].split("\n"))))
+    return offsets, names
+
+
+def _place_title(lines: list[str]) -> str:
+    title = ""
+    for line in lines[:3]:
+        title = f"{title} {line}".strip()
+        if not re.search(r"(?:,|\b(?:and|or|of|for|the|to|in|by|with))$", title):
+            break
+    letters = sum(len(word) == 1 for word in title.split())
+    if not re.match(r"[A-Z][A-Za-z’',\- ]{3,}", title) or letters > 3:  # "O F S A L E S"
+        return ""
+    return title
+
+
+def _place_name(levels: list[str], title: str) -> str:
+    title = title.capitalize() if title.isupper() else title
+    return ", ".join(levels) + (f": {title}" if title and levels else "")
+
+
 Start = tuple[int, int, str, str]  # (match start, body start, number, heading)
 
 
@@ -138,13 +174,15 @@ def _build(lines: list[Line], find_starts: Callable[[str], list[Start]]) -> list
     def page_at(offset: int) -> int:
         return pages[max(0, bisect.bisect_right(offsets, offset) - 1)]
 
-    starts = find_starts(text)
+    starts, (place_offsets, places) = find_starts(text), _places(text)
     sections = []
     for i, (begin, body_start, number, heading) in enumerate(starts):
         end = starts[i + 1][0] if i + 1 < len(starts) else len(text)
         chunks = _chunk(text[body_start:end], body_start, page_at)
         if chunks:
-            sections.append(Section(number, _reflow(heading).strip(" .—–-"), page_at(begin), chunks))
+            at = bisect.bisect_right(place_offsets, begin) - 1
+            place = places[at] if at >= 0 and re.match(r"\d", number) else ""  # a schedule is in no Part
+            sections.append(Section(number, _reflow(heading).strip(" .—–-"), page_at(begin), chunks, place))
     return sections
 
 
@@ -338,6 +376,8 @@ class _Place(NamedTuple):
     status: str = ""
     extent: str = ""
     repeal: str = ""
+    levels: tuple[str, ...] = ()  # ("Part X", "Chapter I")
+    title: str = ""  # of the last of them
 
 
 def uk(path: Path, pages=None) -> list[Section]:
@@ -389,7 +429,7 @@ def uk(path: Path, pages=None) -> list[Section]:
         text = re.sub(r"(?m)^(\([0-9A-Za-z]{1,5}\))\n(?!\()", r"\1 ", text)
         text = re.sub(r"(?m)^(?:\(\w{1,5}\) )?(?:\. ?){3,}$\n?", "", text)  # repealed, printed as dots
         if chunks := _chunk(text, 0, lambda _: 0):
-            sections.append(Section(number, heading, 0, chunks))
+            sections.append(Section(number, heading, 0, chunks, _place_name(list(place.levels), place.title)))
 
     def take(element, *names: str) -> str:
         """Remove the element's own number or title from the body and return its words."""
@@ -406,7 +446,11 @@ def uk(path: Path, pages=None) -> list[Section]:
         place = place._replace(status=status, extent=element.get("RestrictExtent") or place.extent)
         if name == "Schedule":
             number = take(element, "Number").title()
-            add(element, number or "Schedule", place._replace(heading=take(element, "TitleBlock", "Title")))
+            add(
+                element,
+                number or "Schedule",
+                _Place(take(element, "TitleBlock", "Title"), "", place.status, place.extent),
+            )
         elif name == "P1":
             number = re.sub(r"[\s().]", "", take(element, "Pnumber"))
             if number:
@@ -420,6 +464,9 @@ def uk(path: Path, pages=None) -> list[Section]:
             elif name in ("Part", "Chapter", "Pblock"):
                 title = take(element, "Title")
                 place = place._replace(part=title if len(title) >= 12 else place.part or title)
+                if level := re.match(r"(?i)(part|chapter) ([\w.]+)$", take(element, "Number")):
+                    levels = place.levels[:1] if level[1].lower() == "chapter" else ()
+                    place = place._replace(levels=(*levels, f"{level[1].title()} {level[2]}"), title=title)
             for child in list(element):
                 walk(child, place)
 

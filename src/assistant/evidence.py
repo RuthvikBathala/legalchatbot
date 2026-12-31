@@ -26,6 +26,7 @@ class Exhibit:
     heading: str
     page: int
     parts: dict[int, str] = field(default_factory=dict)  # passage id -> text
+    place: str = ""  # the Part or Division it is in, which "this Division" in its text refers to
 
     @property
     def label(self) -> str:
@@ -46,7 +47,8 @@ class Exhibit:
         """The line above the text, as the model sees it."""
         heading = f" ({self.heading})" if self.heading else ""
         status = "OUTDATED: " if self.source.outdated else "text as of "
-        return f"[{self.n}] {self.label}{heading}, {status}{self.source.as_of}"
+        place = f", in {self.place}" if self.place else ""
+        return f"[{self.n}] {self.label}{heading}{place}, {status}{self.source.as_of}"
 
     @property
     def update(self) -> str:
@@ -74,7 +76,9 @@ class Ledger:
         exhibit = self._by_key.get(key)
         if exhibit is None:
             number = len(self._by_key) + 1
-            exhibit = Exhibit(number, passage.source, passage.number, passage.heading, passage.page)
+            exhibit = Exhibit(
+                number, passage.source, passage.number, passage.heading, passage.page, place=passage.place
+            )
             self._by_key[key] = exhibit
         exhibit.parts[passage.id] = passage.text
         return exhibit

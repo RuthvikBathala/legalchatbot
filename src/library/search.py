@@ -8,6 +8,7 @@ a word is defined.
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 import threading
@@ -62,6 +63,7 @@ class Passage:
     text: str
     similarity: float
     id: int = 0
+    place: str = ""  # "Part III, Division XIV: Unjust Dismissal"
 
     @property
     def label(self) -> str:
@@ -86,6 +88,13 @@ class Section:
         return "\n".join(p.text for p in self.passages)
 
 
+def _read_places(path: Path) -> dict[tuple[str, str], str]:
+    if not path.exists():
+        return {}
+    laws = json.loads(path.read_text(encoding="utf-8"))
+    return {(law, n): place for law, places in laws.items() for place, numbers in places.items() for n in numbers}
+
+
 class Library:
     """The index of one country. Safe to share between visitors."""
 
@@ -99,6 +108,7 @@ class Library:
         self._vectors = faiss.read_index(str(folder / "vectors.faiss"))
         self._db = sqlite3.connect(f"file:{database}?mode=ro&immutable=1", uri=True, check_same_thread=False)
         self._lock = threading.Lock()
+        self._places = _read_places(folder / "places.json")
 
     def search(
         self,
@@ -163,7 +173,11 @@ class Library:
                 continue
             per_section[source_id, number] += 1
             source = self._sources[source_id]
-            chosen.append(Passage(source, number, heading, page, text, similarity[passage_id], passage_id))
+            chosen.append(
+                Passage(
+                    source, number, heading, page, text, similarity[passage_id], passage_id, self._place(source, number)
+                )
+            )
             if len(chosen) == limit:
                 break
         return chosen
@@ -214,6 +228,9 @@ class Library:
         )
         return {row[0]: row[1:] for row in cursor if row[1] in self._sources}
 
+    def _place(self, source: Source, number: str) -> str:
+        return self._places.get((source.id, number), "")
+
     # Reading ----------------------------------------------------------------
 
     def find_source(self, name: str) -> Source | None:
@@ -237,7 +254,9 @@ class Library:
                 (source.id, attempt),
             )
             if rows:
-                passages = tuple(Passage(source, n, h, page, text, 1.0, i) for i, n, h, page, text in rows)
+                passages = tuple(
+                    Passage(source, n, h, page, text, 1.0, i, self._place(source, n)) for i, n, h, page, text in rows
+                )
                 return Section(source, rows[0][1], rows[0][2], passages)
         return None
 
@@ -289,7 +308,7 @@ class Library:
         for passage_id, source_id, number, heading, page, text in rows:
             law = self._sources.get(source_id)
             if law and (source is None or law == source) and says.search(text):
-                found.append(Passage(law, number, heading, page, text, 1.0, passage_id))
+                found.append(Passage(law, number, heading, page, text, 1.0, passage_id, self._place(law, number)))
         titled = re.compile(rf"^{wanted}$|defin|interpret|meaning", re.IGNORECASE)
         found.sort(key=lambda p: not titled.search(p.heading))
         return found[:limit]

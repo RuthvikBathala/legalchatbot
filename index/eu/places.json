@@ -1,0 +1,390 @@
+{
+ "GDPR_2016_679": {
+  "Chapter I: General provisions": [
+   "1",
+   "2",
+   "3",
+   "4"
+  ],
+  "Chapter II: Principles": [
+   "5",
+   "6",
+   "7",
+   "8",
+   "9",
+   "10",
+   "11"
+  ],
+  "Chapter III, Section 1: Transparency and modalities": [
+   "12"
+  ],
+  "Chapter III, Section 2: Information and access to personal data": [
+   "13",
+   "14",
+   "15"
+  ],
+  "Chapter III, Section 3: Rectification and erasure": [
+   "16",
+   "17",
+   "18",
+   "19",
+   "20"
+  ],
+  "Chapter III, Section 4: Right to object and automated individual decision-making": [
+   "21",
+   "22"
+  ],
+  "Chapter III, Section 5: Restrictions": [
+   "23"
+  ],
+  "Chapter IV, Section 1: General obligations": [
+   "24",
+   "25",
+   "26",
+   "27",
+   "28",
+   "29",
+   "30",
+   "31"
+  ],
+  "Chapter IV, Section 2: Security of personal dat a": [
+   "32",
+   "33",
+   "34"
+  ],
+  "Chapter IV, Section 3: Data protection impact assessment and prior consultation": [
+   "35",
+   "36"
+  ],
+  "Chapter IV, Section 4: Dat a protection officer": [
+   "37",
+   "38",
+   "39"
+  ],
+  "Chapter IV, Section 5: Codes of conduct and certification": [
+   "40",
+   "41",
+   "42",
+   "43"
+  ],
+  "Chapter V: Transfers of personal data to third countries or international organisations": [
+   "44",
+   "45",
+   "46",
+   "47",
+   "48",
+   "49",
+   "50"
+  ],
+  "Chapter VI, Section 1: Independent st atus": [
+   "51",
+   "52",
+   "53",
+   "54"
+  ],
+  "Chapter VI, Section 2: Competence, t asks and powers": [
+   "55",
+   "56",
+   "57",
+   "58",
+   "59"
+  ],
+  "Chapter VII, Section 1: Cooperation": [
+   "60",
+   "61",
+   "62"
+  ],
+  "Chapter VII, Section 2: Consistency": [
+   "63",
+   "64",
+   "65",
+   "66",
+   "67"
+  ],
+  "Chapter VII, Section 3: European dat a protection board": [
+   "68",
+   "69",
+   "70",
+   "71",
+   "72",
+   "73",
+   "74",
+   "75",
+   "76"
+  ],
+  "Chapter VIII: Remedies, liability and penalties": [
+   "77",
+   "78",
+   "79",
+   "80",
+   "81",
+   "82",
+   "83",
+   "84"
+  ],
+  "Chapter IX: Provisions relating to specific processing situations": [
+   "85",
+   "86",
+   "87",
+   "88",
+   "89",
+   "90",
+   "91"
+  ],
+  "Chapter X: Delegated acts and implementing acts": [
+   "92",
+   "93"
+  ],
+  "Chapter XI: Final provisions": [
+   "94",
+   "95",
+   "96",
+   "97",
+   "98",
+   "99"
+  ]
+ },
+ "General_Product_Safety_Reg_2023_988": {
+  "Chapter I: General provisions": [
+   "1",
+   "2",
+   "3",
+   "4"
+  ],
+  "Chapter II: Safety requirements": [
+   "5",
+   "6",
+   "7",
+   "8"
+  ],
+  "Chapter III, Section 1: Article 9": [
+   "9",
+   "10",
+   "11",
+   "12",
+   "13",
+   "14",
+   "15",
+   "16",
+   "17",
+   "18"
+  ],
+  "Chapter III, Section 2: Article 19": [
+   "19",
+   "20",
+   "21"
+  ],
+  "Chapter IV: Providers of online marketplaces": [
+   "22"
+  ],
+  "Chapter V: Market surveillance and implementation": [
+   "23",
+   "24"
+  ],
+  "Chapter VI: Safety gate rapid alert system and safety business gateway": [
+   "25",
+   "26",
+   "27"
+  ],
+  "Chapter VII: Commission’s role and enforcement coordination": [
+   "28",
+   "29",
+   "30",
+   "31",
+   "32"
+  ],
+  "Chapter VIII: Right to information and to a remedy": [
+   "33",
+   "34",
+   "35",
+   "36",
+   "37",
+   "38",
+   "39"
+  ],
+  "Chapter IX: International cooperation": [
+   "40"
+  ],
+  "Chapter X: Financial provisions": [
+   "41",
+   "42"
+  ],
+  "Chapter XI: Final provisions": [
+   "43",
+   "44",
+   "45",
+   "46",
+   "47",
+   "48",
+   "49",
+   "50",
+   "51",
+   "52"
+  ]
+ },
+ "Artificial_Intelligence_Act_2024": {
+  "Chapter I: General provisions": [
+   "1",
+   "2",
+   "3",
+   "4"
+  ],
+  "Chapter II: Prohibited ai practices": [
+   "5"
+  ],
+  "Chapter III, Section 1: Classification of AI systems as high-risk": [
+   "6",
+   "7"
+  ],
+  "Chapter III, Section 2: Requirements for high-risk AI systems": [
+   "8",
+   "9",
+   "10",
+   "11",
+   "12",
+   "13",
+   "14",
+   "15"
+  ],
+  "Chapter III, Section 3: Obligations of providers and deployers of high-risk AI systems and other parties": [
+   "16",
+   "17",
+   "18",
+   "19",
+   "20",
+   "21",
+   "22",
+   "23",
+   "24",
+   "25",
+   "26",
+   "27"
+  ],
+  "Chapter III, Section 4: Notifying authorities and notified bodies": [
+   "28",
+   "29",
+   "30",
+   "31",
+   "32",
+   "33",
+   "34",
+   "35",
+   "36",
+   "37",
+   "38",
+   "39"
+  ],
+  "Chapter III, Section 5: Standards, conformity assessment, certificates, registration": [
+   "40",
+   "41",
+   "42",
+   "43",
+   "44",
+   "45",
+   "46",
+   "47",
+   "48",
+   "49"
+  ],
+  "Chapter IV: Transparency obligations for providers and deployers of certain ai systems": [
+   "50"
+  ],
+  "Chapter V, Section 1: Classification rules": [
+   "51",
+   "52"
+  ],
+  "Chapter V, Section 2: Obligations for providers of general-purpose AI models": [
+   "53",
+   "54"
+  ],
+  "Chapter V, Section 3: Obligations of providers of general-purpose AI models with systemic risk": [
+   "55"
+  ],
+  "Chapter V, Section 4: Codes of practice": [
+   "56"
+  ],
+  "Chapter VI: Measures in support of innovation": [
+   "57",
+   "58",
+   "59",
+   "60",
+   "61",
+   "62",
+   "63"
+  ],
+  "Chapter VII, Section 1: Governance at Union level": [
+   "64",
+   "65",
+   "66",
+   "67",
+   "68",
+   "69"
+  ],
+  "Chapter VII, Section 2: National competent authorities": [
+   "70"
+  ],
+  "Chapter VIII: Eu database for high-risk ai systems": [
+   "71"
+  ],
+  "Chapter IX, Section 1: Post-market monitoring": [
+   "72"
+  ],
+  "Chapter IX, Section 2: Sharing of information on serious incidents": [
+   "73"
+  ],
+  "Chapter IX, Section 3: Enforcement": [
+   "74",
+   "75",
+   "76",
+   "77",
+   "78",
+   "79",
+   "80",
+   "81",
+   "82",
+   "83",
+   "84"
+  ],
+  "Chapter IX, Section 4: Remedies": [
+   "85",
+   "86",
+   "87"
+  ],
+  "Chapter IX, Section 5: Supervision, investigation, enforcement and monitoring in respect of providers of general-purpose AI models": [
+   "88",
+   "89",
+   "90",
+   "91",
+   "92",
+   "93",
+   "94"
+  ],
+  "Chapter X: Codes of conduct and guidelines": [
+   "95",
+   "96"
+  ],
+  "Chapter XI: Delegation of power and committee procedure": [
+   "97",
+   "98"
+  ],
+  "Chapter XII: Penalties": [
+   "99",
+   "100",
+   "101"
+  ],
+  "Chapter XIII: Final provisions": [
+   "102",
+   "103",
+   "104",
+   "105",
+   "106",
+   "107",
+   "108",
+   "109",
+   "110",
+   "111",
+   "112",
+   "113"
+  ]
+ }
+}

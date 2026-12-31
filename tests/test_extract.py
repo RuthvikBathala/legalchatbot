@@ -95,6 +95,27 @@ def test_text_an_act_inserts_elsewhere_is_not_its_own_section():
     assert "4A" not in renters
 
 
+@pytest.mark.parametrize(
+    ("country", "source_id", "number", "place"),
+    [
+        ("canada", "canada_labour_code", "167", "Part III: Standard Hours, Wages, Vacations and Holidays"),
+        ("canada", "canada_labour_code", "169", "Part III, Division I: Hours of Work"),
+        ("canada", "canada_labour_code", "240", "Part III, Division XIV: Unjust Dismissal"),
+        ("uk", "employment_rights_act_1996", "94", "Part X, Chapter I: Right not to be unfairly dismissed"),
+        ("eu", "GDPR_2016_679", "17", "Chapter III, Section 3: Rectification and erasure"),
+        ("india", "consumer_protection_act_2019", "69", "Chapter IV: Consumer disputer redressal commission"),
+    ],
+)
+def test_a_section_knows_its_part(country, source_id, number, place):
+    """ "This Division does not apply to managers" is no use without knowing what is in it."""
+    assert load(country, source_id)[number].place == place
+
+
+def test_a_schedule_is_in_no_part():
+    act = load("uk", "employment_rights_act_1996")
+    assert [s.place for n, s in act.items() if "Schedule" in n] == [""] * sum("Schedule" in n for n in act)
+
+
 def test_short_uk_titles_get_context():
     assert load("uk", "employment_rights_act_1996")["98"].heading == "Right not to be unfairly dismissed: General"
 

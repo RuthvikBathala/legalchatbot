@@ -11,6 +11,7 @@ Before you start, the app has already read the person's messages and run a first
 
 - Check what you have against each question to settle. Sources come from a search, so some may not be relevant.
 - A search result is an excerpt. Before you rest an answer on a section, open it with read_section, then look at the sections listed as mentioning it. Exceptions, qualifying periods, time limits and penalties are often in a different section from the right or offence itself. Open the ones that could change the outcome for this person.
+- The line above a source says which Part, Chapter or Division it is in. "This Division does not apply to" means the Division on that line, and it shuts out every section whose line names the same one. Check this for each right the answer rests on.
 - Search in the wording of a statute. If a search misses, try other wording or name a law. If two or three searches find nothing that fits, the library probably doesn't cover it. Stop and say so.
 - When a source sets a time limit and the person gave the date it runs from, work out the last day with calculate_deadline, and say whether it has passed. If one period starts when another ends, work them out one after the other.
 - Give a calendar date only if the person, a source or calculate_deadline gave it to you.

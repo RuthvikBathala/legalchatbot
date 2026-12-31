@@ -161,6 +161,15 @@ def test_finds_what_a_word_means(uk_library):
     assert uk_library.definitions("  ") == []
 
 
+def test_every_way_of_reading_a_section_says_which_part_it_is_in():
+    canada = Library(countries()["canada"])
+    code = canada.find_source("Canada Labour Code")
+    place = "Part III, Division XIV: Unjust Dismissal"
+    assert {p.place for p in canada.section(code, "240").passages} == {place}
+    found = canada.search(["complaint for unjust dismissal"], source=code, limit=4)
+    assert place in [p.place for p in found if p.number == "240"]
+
+
 def test_a_single_word_is_found_inside_one_law():
     """Its meaning is close to nothing, so only the word search knows. This used to return nothing at all."""
     canada = Library(countries()["canada"])
