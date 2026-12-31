@@ -47,6 +47,8 @@ _SECTION = re.compile(
     re.IGNORECASE,
 )
 _SECTION_WORD = r"^\s*(?:(?:sections?|sec|ss?|articles?|art|rules?)\b\.?|§+)\s*"
+# Sections about the law itself. They mention many others and seldom matter to a person.
+HOUSEKEEPING = re.compile(r"amend|repeal|commencement|transitional|short title", re.IGNORECASE)
 NAMED_SECTION_BONUS = 1.0  # far above any search rank: they asked for this section by name
 
 
@@ -257,7 +259,7 @@ class Library:
                     mentions[here, number] += count
         ranked = sorted(mentions, key=lambda k: (k[0] != section.source, -mentions[k]))
         found = self._with_headings(ranked, len(ranked))
-        found.sort(key=lambda item: bool(re.search(r"amend|repeal", item[2], re.IGNORECASE)))
+        found.sort(key=lambda item: bool(HOUSEKEEPING.search(item[2])))
         return found[:limit]
 
     def definitions(self, term: str, source: Source | None = None, limit: int = 4) -> list[Passage]:

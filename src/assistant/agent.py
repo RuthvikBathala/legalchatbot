@@ -25,7 +25,7 @@ from .intake import DOMAINS, Intake, run_intake
 from .llm import LLM, LLMError
 from .prompts import load
 from .safety import help_message, spot_urgency
-from .tools import Toolbox, ToolResult
+from .tools import TOOLS, Toolbox, ToolResult
 from .tracing import Trace
 from .verify import Review, review
 from .wires import LogItem, Message, Reply, ToolOutput
@@ -178,7 +178,7 @@ class Assistant:
             messages.append(reply)
             for number, call in enumerate(reply.tool_calls):
                 if number < MAX_CALLS_AT_ONCE:
-                    with trace.span(call.name):
+                    with trace.span(call.name if call.name in TOOLS else "unknown_tool"):
                         result = toolbox.run(call)
                 else:  # every call needs an answer, or the provider refuses the next request
                     result = ToolResult("Too many calls at once. Ask again if you still need this.", "", ok=False)
@@ -229,8 +229,12 @@ class Assistant:
                 parts.append(f"SOURCES YOU CITED EARLIER\n\n{toolbox.recall(cited)}")
         with trace.span("first_search"):
             found = self._first_search(intake, latest)
+            shown = toolbox.present(found)
+            related = toolbox.related(found)
         if found:
-            parts.append(f"SOURCES FOUND BY THE FIRST SEARCH\n\n{toolbox.present(found)}")
+            parts.append(f"SOURCES FOUND BY THE FIRST SEARCH\n\n{shown}")
+            if related:
+                parts.append(f"SECTIONS THAT MENTION THEM (not opened yet)\n{related}")
         else:
             parts.append(
                 "SOURCES FOUND BY THE FIRST SEARCH\n\nNone. If your own searches find nothing, rule 4 applies."

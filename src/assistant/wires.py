@@ -6,6 +6,7 @@ text, tool calls and token counts. Nothing outside this file knows which one is 
 
 from __future__ import annotations
 
+import re
 from collections.abc import Generator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -70,8 +71,24 @@ class ProviderFailed(openai.OpenAIError):
     """The provider reported a failure inside the stream."""
 
 
+def _about_reasoning(error: openai.BadRequestError) -> bool:
+    return bool(re.search(r"reasoning|encrypted", f"{error.param} {error.message}", re.IGNORECASE))
+
+
 class ResponsesWire:
+    def __init__(self) -> None:
+        self._plain: set[str] = set()  # models that don't reason, and refuse to be asked to
+
     def stream(self, client: openai.OpenAI, request: Request) -> Stream:
+        try:
+            return (yield from self._stream(client, request))
+        except openai.BadRequestError as error:
+            if request.model in self._plain or not _about_reasoning(error):
+                raise
+            self._plain.add(request.model)
+            return (yield from self._stream(client, request))
+
+    def _stream(self, client: openai.OpenAI, request: Request) -> Stream:
         options: dict[str, Any] = {}
         if request.tools:
             options["tools"] = [
@@ -88,8 +105,11 @@ class ResponsesWire:
         if request.schema:
             name, schema = request.schema
             options["text"] = {"format": {"type": "json_schema", "name": name, "schema": schema, "strict": True}}
-        if request.effort:
-            options["reasoning"] = {"effort": request.effort}
+        if request.model not in self._plain:
+            # Nothing is stored, so the model's (encrypted) reasoning has to travel with us.
+            options["include"] = ["reasoning.encrypted_content"]
+            if request.effort:
+                options["reasoning"] = {"effort": request.effort}
         if request.cache_key:
             options["prompt_cache_key"] = request.cache_key
         events = client.responses.create(
@@ -97,8 +117,7 @@ class ResponsesWire:
             instructions=request.system,
             input=self._input(request),
             max_output_tokens=MAX_OUTPUT_TOKENS,
-            store=False,  # nothing is kept, so the model's (encrypted) reasoning has to travel with us
-            include=["reasoning.encrypted_content"],
+            store=False,
             stream=True,
             **options,
         )
@@ -145,15 +164,19 @@ class ChatWire:
 
     def __init__(self) -> None:
         self._schemas_work = True
+        self._plain: set[str] = set()
 
     def stream(self, client: openai.OpenAI, request: Request) -> Stream:
-        try:
-            return (yield from self._stream(client, request))
-        except openai.BadRequestError:
-            if not request.schema or not self._schemas_work:
-                raise
-            self._schemas_work = False  # some services only know plain JSON mode
-            return (yield from self._stream(client, request))
+        while True:
+            try:
+                return (yield from self._stream(client, request))
+            except openai.BadRequestError as error:
+                if request.effort and request.model not in self._plain and _about_reasoning(error):
+                    self._plain.add(request.model)
+                elif request.schema and self._schemas_work:
+                    self._schemas_work = False  # some services only know plain JSON mode
+                else:
+                    raise
 
     def _stream(self, client: openai.OpenAI, request: Request) -> Stream:
         options: dict[str, Any] = {}
@@ -177,7 +200,7 @@ class ChatWire:
             else:
                 options["response_format"] = {"type": "json_object"}
                 system += f"\n\nReply with one JSON object that follows this JSON schema:\n{schema}"
-        if request.effort:
+        if request.effort and request.model not in self._plain:
             options["reasoning_effort"] = request.effort
         chunks = client.chat.completions.create(
             model=request.model,

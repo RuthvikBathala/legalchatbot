@@ -56,6 +56,14 @@ def test_the_first_search_is_done_for_it(ask):
     assert "### Short answer" in briefing
 
 
+def test_sections_that_could_hold_an_exception_are_listed_from_the_start(ask):
+    llm = FakeLLM(intake={"search_queries": ["right not to be unfairly dismissed"], "domains": ["employment_law"]})
+    ask(llm)
+    briefing = llm.streamed[0]["log"][-1]["content"]
+    listed = briefing.split("SECTIONS THAT MENTION THEM")[1].split("HOW TO ANSWER")[0]
+    assert "- Employment Rights Act 1996, Section 108: Qualifying period of employment (mentions [" in listed
+
+
 def test_the_standing_instructions_never_change(ask):
     """So that the provider can reuse them, for every visitor and every question."""
     llm = FakeLLM(turns=[calls(READ)])

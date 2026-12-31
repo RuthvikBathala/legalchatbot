@@ -15,7 +15,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from src.library.search import Library, Passage
+from src.library.search import HOUSEKEEPING, Library, Passage
 from src.library.sources import Source
 
 from .evidence import GAP, Exhibit, Ledger, show
@@ -203,6 +203,18 @@ class Toolbox:
             show(self.ledger[n], GAP.join(texts) if texts else "(text already shown above)")
             for n, texts in fresh.items()
         )
+
+    def related(self, passages: list[Passage], sections: int = 3, each: int = 8) -> str:
+        """Sections that mention the best results and aren't in the ledger yet, by heading only."""
+        top = list(dict.fromkeys((p.source, p.number) for p in passages))[:sections]
+        rows: dict[str, str] = {}
+        for source, number in top:
+            linked = self.library.pointed_at_by(self.library.section(source, number), limit=each)
+            for law, linked_number, heading in linked:
+                if not self.ledger.find(law, linked_number) and not HOUSEKEEPING.search(heading):
+                    mention = f" (mentions [{self.ledger.find(source, number).n}])"
+                    rows.setdefault(law.label(linked_number), f": {heading}{mention}")
+        return "\n".join(f"- {label}{rest}" for label, rest in rows.items())
 
     def recall(self, exhibits: list[Exhibit]) -> str:
         """Lay out law found earlier in the conversation."""

@@ -66,6 +66,9 @@ class Ledger:
         exhibit.parts[passage.id] = passage.text
         return exhibit
 
+    def find(self, source: Source, number: str) -> Exhibit | None:
+        return self._by_key.get((source.id, number))
+
     def __iter__(self) -> Iterator[Exhibit]:
         return iter(self._by_key.values())
 

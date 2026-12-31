@@ -51,7 +51,7 @@ def server():
 
     Handler.replies, Handler.requests, Handler.paths = [], [], []
     http = HTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=http.serve_forever, daemon=True).start()
+    threading.Thread(target=http.serve_forever, args=(0.01,), daemon=True).start()
     yield Handler, f"http://127.0.0.1:{http.server_port}/v1"
     http.shutdown()
     http.server_close()
@@ -206,6 +206,25 @@ def test_services_without_schemas_get_it_in_the_prompt(server):
     assert not llm.parse("s", HI, Shape, Trace()).ok  # it doesn't try the schema again
     assert [r["response_format"]["type"] for r in handler.requests] == ["json_schema", "json_object", "json_object"]
     assert "JSON schema" in handler.requests[1]["messages"][0]["content"]
+
+
+@pytest.mark.parametrize("api", ["chat", "responses"])
+def test_a_model_that_does_not_reason_is_not_asked_to(server, api):
+    handler, url = server
+    good = chat("Hello") if api == "chat" else responses(message("Hello"))
+    handler.replies += [failure(400, "Unsupported parameter: reasoning effort"), good, good]
+    llm = make_llm(url, api, effort="low")
+    assert write(llm)[0] == write(llm)[0] == "Hello"
+    asked = [bool({"reasoning", "include", "reasoning_effort"} & set(request)) for request in handler.requests]
+    assert asked == [True, False, False]
+
+
+def test_other_bad_requests_are_not_repeated(server):
+    handler, url = server
+    handler.replies.append(failure(400, "context too long"))
+    with pytest.raises(LLMError):
+        write(make_llm(url, "responses", effort="low"))
+    assert len(handler.requests) == 1
 
 
 def test_a_reply_that_does_not_fit_is_corrected_once(server):
