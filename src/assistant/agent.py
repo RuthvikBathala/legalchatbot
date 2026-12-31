@@ -137,9 +137,10 @@ class Assistant:
             yield Questions(tuple(intake.follow_up_questions))
             return
 
-        written = yield from self._research(conversation, ledger, intake, latest, follow_up, trace)
+        toolbox = Toolbox(self.library, ledger, self.today)
+        written = yield from self._research(toolbox, conversation, intake, latest, follow_up, trace)
         yield Step("Checking each statement against the law")
-        reviewed = review(self.llm, written.text, ledger, trace)
+        reviewed = review(self.llm, written.text, ledger, trace, _background(toolbox, conversation))
         checked = check_answer(reviewed.text, ledger)
         text = "\n\n".join([*self._notes(intake, written), checked.text])
         yield Answer(text, checked, reviewed, tuple(ledger[n] for n in sorted(checked.cited)), trace)
@@ -148,14 +149,13 @@ class Assistant:
 
     def _research(
         self,
+        toolbox: Toolbox,
         conversation: list[Message],
-        ledger: Ledger,
         intake: Intake,
         latest: str,
         follow_up: bool,
         trace: Trace,
     ) -> Generator[Event, None, Reply]:
-        toolbox = Toolbox(self.library, ledger, self.today)
         system = load("research").format(
             country=self.country.name,
             scope=self.country.scope,
@@ -221,8 +221,7 @@ class Assistant:
     ) -> str:
         """What the model starts from: the facts, the first search, and how to answer."""
         ledger = toolbox.ledger
-        today = toolbox.today
-        parts = [f"TODAY: {today:%A} {today.day} {today:%B %Y}", f"SITUATION\n{_situation(intake)}"]
+        parts = [_today(toolbox), f"SITUATION\n{_situation(intake)}"]
         if follow_up and len(ledger):
             cited = _cited_before(conversation, ledger)
             if cited:
@@ -263,6 +262,20 @@ class Assistant:
         if written.truncated:
             notes.append("This answer was cut short because it ran too long. Ask a follow-up for the rest.")
         return notes
+
+
+def _today(toolbox: Toolbox) -> str:
+    today = toolbox.today
+    return f"TODAY: {today:%A} {today.day} {today:%B %Y}"
+
+
+def _background(toolbox: Toolbox, conversation: list[Message]) -> str:
+    """What the checker needs besides the law, so that it can catch a wrong fact or date too."""
+    said = "\n".join(m["content"] for m in conversation if m["role"] == "user")
+    parts = [_today(toolbox), f"WHAT THE PERSON SAID\n{said}"]
+    if toolbox.ledger.dates:
+        parts.append("DATES WORKED OUT\n" + "\n".join(toolbox.ledger.dates))
+    return "\n\n".join(parts)
 
 
 def _situation(intake: Intake) -> str:

@@ -23,6 +23,8 @@ India and the European Union.
   the words of the law that back each statement, and plain code then looks for those
   words in the source. What fails is corrected or taken out. If it still fails, it is
   marked "(not confirmed)". The words that passed are highlighted in the source.
+- **Dates are never the model's own.** Code works out the deadlines. A date in the
+  answer that didn't come from you, the law or that calculation fails the check.
 - **Code has the last word.** A statement that points to a source that doesn't
   exist is marked "(no source)". If the answer names a section that the assistant
   never read, the page says so.
@@ -107,7 +109,7 @@ what the person wrote
                       read_section        whole section, plus what it refers to and what mentions it
                       find_definition     what a word means in that Act
                       calculate_deadline  dates are worked out by code
-   -> verify.py     quote the law for each statement, check the quote, correct once
+   -> verify.py     quote the law for each statement, check quotes and dates, correct once
    -> citations.py  plain code checks every source number and section
 ```
 

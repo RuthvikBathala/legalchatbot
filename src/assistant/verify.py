@@ -2,8 +2,9 @@
 
 A second reading by the model, which sees only the statements and the sources, judges
 each one and copies out the words that back it. Code then looks for those words in the
-source, so a made-up quote counts for nothing. What fails is rewritten or taken out once,
-checked again, and marked if it still fails.
+source, so a made-up quote counts for nothing, and for every date, which must come from the
+person, the law or the date tool. What fails is rewritten or taken out once, checked again,
+and marked if it still fails.
 """
 
 from __future__ import annotations
@@ -32,6 +33,13 @@ _MARKER = re.compile(r"^\s*(?:(?:[-*+•]|\d{1,2}[.)])\s+)?")
 _SENTENCE_END = re.compile(rf"[.!?:][\"”’')*_]*(?:\s*{_CITES})*(?=\s+[A-Z“\"'*_(£$€₹\d])")
 _ABBREVIATION = re.compile(
     r"(?:\b(?:s|ss|sec|art|arts|no|nos|v|vs|etc|mr|mrs|ms|dr|rs|co|ltd|fed|crim|para|ch|e\.g|i\.e)|\b[A-Z])\.$",
+    re.IGNORECASE,
+)
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_MONTH = rf"({'|'.join(_MONTHS)})[a-z]*\.?"
+_DATES = re.compile(
+    rf"\b(?P<d1>\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH}(?:,?\s+(?P<y1>\d{{4}}))?\b"
+    rf"|\b{_MONTH}\s+(?P<d2>\d{{1,2}})(?:st|nd|rd|th)?\b(?:,?\s+(?P<y2>\d{{4}})\b)?",
     re.IGNORECASE,
 )
 
@@ -103,6 +111,37 @@ class Fixes(BaseModel):
     fixes: list[Fix]
 
 
+# Dates ----------------------------------------------------------------------------
+
+Day = tuple[int, int, int | None]  # month, day, and the year if it was given
+
+
+def dates(text: str) -> list[Day]:
+    found = []
+    for match in _DATES.finditer(text):
+        name = match.group(2) or match.group(4)
+        if name == "may":  # "you may 2 or 3 times a year", not the month
+            continue
+        month = _MONTHS.index(name.lower()) + 1
+        year = match["y1"] or match["y2"]
+        found.append((month, int(match["d1"] or match["d2"]), int(year) if year else None))
+    return found
+
+
+def _typed_dates(text: str) -> list[Day]:
+    """Dates as people type them. 3/10/2026 could be either way round, so both count."""
+    found = dates(text)
+    found += [(int(m), int(d), int(y)) for y, m, d in re.findall(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b", text)]
+    for a, b, y in re.findall(r"\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})\b", text):
+        year = int(y) if len(y) == 4 else 2000 + int(y)
+        found += [(int(a), int(b), year), (int(b), int(a), year)]
+    return found
+
+
+def _is_known(day: Day, known: Iterable[Day]) -> bool:
+    return any(day[:2] == other[:2] and (None in (day[2], other[2]) or day[2] == other[2]) for other in known)
+
+
 # The review ---------------------------------------------------------------------
 
 
@@ -131,31 +170,36 @@ def find_quote(text: str, quote: str) -> list[str]:
     return found if sum(len(re.findall(r"\w+", piece)) for piece in found) >= MIN_QUOTE_WORDS else []
 
 
-def review(llm: LLM, answer: str, ledger: Ledger, trace: Trace) -> Review:
+def review(llm: LLM, answer: str, ledger: Ledger, trace: Trace, background: str = "") -> Review:
+    """`background` is what else a statement may rest on: today's date, what the person said,
+    and the dates that were worked out."""
     statements = split_statements(answer)
     if not statements or not len(ledger):
         return Review(answer, done=not statements)
     result = Review(answer)
     texts = {s.id: s.text for s in statements}
     try:
-        wrong = _check(llm, statements, texts, ledger, result, trace)
-        if wrong:
-            corrected = _correct(llm, wrong, texts, ledger, trace)
-            result.corrected = len(corrected)
-            left = [Statement(s.id, texts[s.id]) for s in corrected if texts[s.id]]
-            if left:
-                wrong = _check(llm, left, texts, ledger, result, trace) + [w for w in wrong if w[0] not in corrected]
-            else:
-                wrong = [w for w in wrong if w[0] not in corrected]
+        wrong = _check(llm, statements, texts, ledger, result, trace, background)
     except LLMError:
         log.warning("the answer could not be checked")
         return Review(answer, done=False)
+    if wrong:
+        before = dict(texts)
+        try:
+            corrected = _correct(llm, wrong, texts, ledger, trace, background)
+            left = [Statement(s.id, texts[s.id]) for s in corrected if texts[s.id]]
+            again = _check(llm, left, texts, ledger, result, trace, background) if left else []
+            wrong = again + [w for w in wrong if w[0] not in corrected]
+            result.corrected = len(corrected)
+        except LLMError:  # what is wrong is known all the same, so mark it
+            log.warning("the answer could not be corrected")
+            texts = before
     for statement, _ in wrong:
         text = texts[statement.id]
         cites = Statement(0, text).cites
         if cites and not any(1 <= n <= len(ledger) for n in cites):
             continue  # citations.py marks these "(no source)"
-        result.doubtful.append(re.sub(rf"\s*{_CITES}", "", text))
+        result.doubtful.append(re.sub(rf"\s*{_CITES}", "", text).strip())
         texts[statement.id] = _before_full_stop(text, NOT_CONFIRMED)
     result.text = put_back(answer, statements, texts)
     return result
@@ -168,19 +212,26 @@ def _check(
     ledger: Ledger,
     result: Review,
     trace: Trace,
+    background: str,
 ) -> list[tuple[Statement, str]]:
     """Returns the statements that fail, each with the reason."""
-    request = f"{_sources(statements, ledger)}\n\nSTATEMENTS\n" + "\n".join(f"{s.id}. {s.text}" for s in statements)
+    rows = "\n".join(f"{s.id}. {s.text}" for s in statements)
+    request = f"{_sources(statements, ledger)}\n\n{background}\n\nSTATEMENTS\n{rows}"
     checks = llm.parse(load("verify"), [{"role": "user", "content": request}], Checks, trace).checks
     by_id = {check.id: check for check in checks}
+    known = _typed_dates(background) + [day for e in ledger for day in dates(f"{e.text} {e.update}")]
     wrong = []
     for statement in statements:
+        if strange := [day for day in dates(statement.text) if not _is_known(day, known)]:
+            days = ", ".join(f"{day} {_MONTHS[month - 1].title()}" for month, day, _ in strange)
+            wrong.append((statement, f"Nothing shows where the date {days} comes from. Leave the date out."))
+            continue
         check = by_id.get(statement.id)
         if check is None or check.verdict == "no_rule":
-            # Nothing to back. But a source that doesn't exist, or a statement skipped by the check, isn't fine.
-            real = [n for n in statement.cites if 1 <= n <= len(ledger)]
-            if (statement.cites and not real) or (check is None and statement.cites):
-                wrong.append((statement, "It couldn't be matched to a source."))
+            # Nothing to back, unless it points to a source all the same.
+            if statement.cites:
+                reason = "It points to a source that wasn't shown to back it. If it states no law, drop the number."
+                wrong.append((statement, reason))
             continue
         if check.verdict == "supported":
             n, words = _backing(check, statement, ledger)
@@ -210,19 +261,36 @@ def _backing(check: Check, statement: Statement, ledger: Ledger) -> tuple[int, l
 
 
 def _correct(
-    llm: LLM, wrong: list[tuple[Statement, str]], texts: dict[int, str], ledger: Ledger, trace: Trace
+    llm: LLM,
+    wrong: list[tuple[Statement, str]],
+    texts: dict[int, str],
+    ledger: Ledger,
+    trace: Trace,
+    background: str,
 ) -> list[Statement]:
     statements = [statement for statement, _ in wrong]
     rows = "\n".join(f"{s.id}. {s.text}\n   What is wrong: {reason}" for s, reason in wrong)
-    request = f"{_sources(statements, ledger)}\n\nSTATEMENTS\n{rows}"
+    request = f"{_sources(statements, ledger)}\n\n{background}\n\nSTATEMENTS\n{rows}"
     fixes = llm.parse(load("repair"), [{"role": "user", "content": request}], Fixes, trace, fast=False).fixes
     by_id = {s.id: s for s in statements}
     corrected = []
     for fix in fixes:
-        if statement := by_id.pop(fix.id, None):
-            texts[fix.id] = " ".join(fix.text.split())  # one line, so it can't break out of its bullet
-            corrected.append(statement)
+        statement = by_id.get(fix.id)
+        # A "correction" much longer than the statement is the law pasted in, not an explanation of it.
+        if statement and len(fix.text.split()) <= 2 * len(statement.text.split()) + 10:
+            texts[fix.id] = _tidy(fix.text)
+            corrected.append(by_id.pop(fix.id))
     return corrected
+
+
+def _tidy(text: str) -> str:
+    """One line, so it can't break out of its bullet, with any source number it starts with moved to the end."""
+    text = " ".join(text.split())
+    if leading := re.match(rf"(?:{_CITES}\s*)+", text):
+        text = text[leading.end() :]
+        if text and not re.search(_CITES, text):
+            text = _before_full_stop(text, leading.group().replace(" ", ""))
+    return text
 
 
 def _sources(statements: Iterable[Statement], ledger: Ledger) -> str:

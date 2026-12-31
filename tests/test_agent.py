@@ -147,6 +147,15 @@ def test_sources_keep_their_numbers_in_a_follow_up(ask):
     assert [(e.n, e.label) for e in ledger][: len(before)] == before
 
 
+def test_dates_from_the_tool_may_be_used_and_others_may_not(ask):
+    count = ("calculate_deadline", {"start_date": "2026-11-20", "amount": 6, "unit": "months"})
+    asked = [{"role": "user", "content": "My last day was 20 November 2026"}]
+    right = ask(FakeLLM(turns=[calls(count), "The last day to claim is 19 May 2027 [1]."]), asked)[-1]
+    assert "not confirmed" not in right.text
+    wrong = ask(FakeLLM(turns=["The last day to claim is 19 June 2027 [1]."]), asked)[-1]
+    assert "19 June 2027 [1] (not confirmed)." in wrong.text
+
+
 def test_questions_come_back_only_when_allowed(ask):
     llm = FakeLLM(intake={"follow_up_questions": ["When?"]})
     assert ask(llm)[-1] == Questions(("When?",))

@@ -181,10 +181,14 @@ class Toolbox:
         away = (end - self.today).days
         when = "today" if away == 0 else f"{away} days from now" if away > 0 else f"{-away} days ago"
         early = end - timedelta(days=1)
-        return ToolResult(
+        result = (
             f"{wanted.amount} {wanted.unit} after {_day(start)} is {_day(end)} ({when}). "
             f"If the law counts the first day itself (“beginning with”), the last day is {_day(early)}. "
-            "Weekends, holidays and extensions are not considered.",
+            "Weekends, holidays and extensions are not considered."
+        )
+        self.ledger.dates.append(result)
+        return ToolResult(
+            result,
             f"Worked out {wanted.amount} {wanted.unit} from {_day(start)}",
         )
 

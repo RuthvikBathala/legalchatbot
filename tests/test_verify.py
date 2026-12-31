@@ -3,7 +3,7 @@ from conftest import FakeLLM, ledger_of, make_passage
 
 from src.assistant.llm import LLMError
 from src.assistant.tracing import Trace
-from src.assistant.verify import Checks, Fixes, find_quote, put_back, review, split_statements
+from src.assistant.verify import Checks, Fixes, dates, find_quote, put_back, review, split_statements
 
 LAW = "A person commits an offence if he dishonestly makes a false representation, and intends to make a gain."
 LEDGER = ledger_of(make_passage("2", LAW), make_passage("7", "A claim must be brought within six years."))
@@ -62,6 +62,33 @@ def test_a_quote_must_really_be_in_the_law(quote, found):
     assert bool(find_quote(LAW, quote)) is found
 
 
+# Dates ------------------------------------------------------------------------------
+
+
+def test_reading_dates():
+    assert dates("by 19 May 2027, or 1st of June, or March 3, 2026") == [(5, 19, 2027), (6, 1, None), (3, 3, 2026)]
+    assert dates("You may 2 or 3 times ask. In May 2027 it ends. Within 30 days.") == []
+
+
+BACKGROUND = "TODAY: Wednesday 30 December 2026\n\nWHAT THE PERSON SAID\nMy last day was 20/11/2026."
+
+
+@pytest.mark.parametrize(
+    ("answer", "fine"),
+    [
+        ("Your last day was 20 November 2026.", True),
+        ("Your last day was November 20.", True),
+        ("You had to claim by 20 May 2027, which has passed.", False),
+        ("Your last day was 20 November 2025.", False),
+    ],
+)
+def test_a_date_must_come_from_somewhere(answer, fine):
+    llm = FakeLLM(checks=[{"checks": [check(1, "no_rule", None, None)]}])
+    result = review(llm, answer, LEDGER, Trace(), BACKGROUND)
+    assert (result.doubtful == []) is fine
+    assert "TODAY: Wednesday 30 December 2026" in llm.asked(Checks)[0]
+
+
 # The review --------------------------------------------------------------------------
 
 
@@ -91,6 +118,19 @@ def test_a_wrong_statement_is_corrected_and_checked_again():
     assert "What is wrong: It is six years." in llm.asked(Fixes)[0]
 
 
+def test_a_correction_that_pastes_the_law_is_refused():
+    pasted = [{"id": 1, "text": f"[1] {LAW} {LAW} {LAW}"}]
+    result, _ = run("Any lie is a crime [1].", [[check(1, "unsupported", None, None, "Too wide.")]], [pasted])
+    assert result.text == "Any lie is a crime [1] (not confirmed)." and result.corrected == 0
+
+
+def test_a_source_number_at_the_start_moves_to_the_end():
+    fix = [{"id": 1, "text": "[2] You have six years to claim."}]
+    first, second = [check(1, "partly", 2, None, "Six.")], [check(1, source=2, quote="brought within six years")]
+    result, _ = run("You have three years to claim [2].", [first, second], [fix])
+    assert result.text == "You have six years to claim [2]."
+
+
 def test_a_statement_with_no_backing_is_taken_out():
     result, _ = run(
         "### What the law says\n- It is fraud [1].\n\n### Deadlines and risks\n- You must act in 14 days [1].",
@@ -117,6 +157,24 @@ def test_a_statement_the_checker_skipped_is_not_waved_through():
 def test_advice_that_states_no_rule_is_left_alone():
     result, _ = run("Write down what happened today.", [[check(1, "no_rule", None, None)]])
     assert result.text == "Write down what happened today." and result.done and not result.doubtful
+
+
+def test_a_source_number_is_never_taken_on_trust():
+    unsure = [check(1, "no_rule", None, None)]
+    result, _ = run("Go to court within ten days [1].", [unsure], [[{"id": 1, "text": "Go to court soon."}]])
+    assert result.text == "Go to court soon."
+    result, _ = run("Go to court within ten days [1].", [unsure])
+    assert result.text == "Go to court within ten days [1] (not confirmed)."
+
+
+def test_when_the_correction_fails_the_problem_is_still_marked():
+    llm = FakeLLM(checks=[{"checks": [check(1, "unsupported")]}], fixes=[LLMError("busy")])
+    result = review(llm, "Any lie is a crime [1].", LEDGER, Trace())
+    assert result.text == "Any lie is a crime [1] (not confirmed)." and result.done
+    fixed = {"fixes": [{"id": 1, "text": "Lying for gain is a crime [1]."}]}
+    llm = FakeLLM(checks=[{"checks": [check(1, "unsupported")]}, LLMError("busy")], fixes=[fixed])
+    result = review(llm, "Any lie is a crime [1].", LEDGER, Trace())
+    assert result.text == "Any lie is a crime [1] (not confirmed)."
 
 
 def test_when_the_checker_fails_the_answer_still_goes_out():

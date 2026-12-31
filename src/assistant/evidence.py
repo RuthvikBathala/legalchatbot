@@ -55,6 +55,7 @@ class Exhibit:
 class Ledger:
     def __init__(self) -> None:
         self._by_key: dict[tuple[str, str], Exhibit] = {}
+        self.dates: list[str] = []  # deadlines worked out by code, which an answer may state
 
     def add(self, passage: Passage) -> Exhibit:
         key = (passage.source.id, passage.number)
