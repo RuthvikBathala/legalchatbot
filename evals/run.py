@@ -1,9 +1,11 @@
 """Does the search find the right law, and stay quiet when we don't have it?
 
-    python -m evals.run
+    python -m evals.run [--with-model]
 
-"Statute wording" is what the app sends, because the model rewrites each
-question first. "Plain question" is the harder test: the person's own words.
+"Statute wording" is a good search phrase written by hand. "Plain question" is the
+person's own words. The app is in between: a model rewrites each question first. Add
+--with-model to measure that on the held-out set. It needs your API key, and costs one
+short model call for each question.
 
 There are two sets. The search settings were tuned on the first, so its numbers flatter
 us. The second (heldout.json) was written afterwards, without looking at what the search
@@ -17,10 +19,16 @@ Exits with an error if quality drops below the bar, so CI can catch it.
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from src.assistant.config import load_settings
+from src.assistant.intake import run_intake
+from src.assistant.llm import LLM, LLMError
+from src.assistant.tracing import Trace
 from src.library.search import Library
 from src.library.sources import countries
 
@@ -39,7 +47,23 @@ def rank_of(case: dict, passages: list) -> int | None:
     return None
 
 
-def main() -> int:
+def with_model(llm: LLM, libraries: dict[str, Library]) -> list[int | None]:
+    """The first search of the real app: the model writes the phrases."""
+
+    def one(case: dict) -> int | None:
+        library = libraries[case["country"]]
+        intake = run_intake(llm, library.country, [{"role": "user", "content": case["q"]}], Trace())
+        queries = intake.search_queries or intake.legal_questions or [case["q"]]
+        return rank_of(case, library.search(queries, topics=intake.domains, limit=TOP))
+
+    with ThreadPoolExecutor(8) as pool:
+        return list(pool.map(one, HELD_OUT["covered"]))
+
+
+def main(argv: list[str] | None = None) -> int:
+    options = argparse.ArgumentParser(description="Measure the search.")
+    options.add_argument("--with-model", action="store_true", help="also let the model write the search phrases")
+    wanted = options.parse_args(argv)
     libraries = {code: Library(country) for code, country in countries().items()}
     ranks: dict[tuple[str, str], list[int | None]] = {key: [] for key in BARS}
     for name, cases in (("tuned", CASES["covered"]), ("held out", HELD_OUT["covered"])):
@@ -61,11 +85,17 @@ def main() -> int:
 
     passed = True
     print(f"\n{'Right section found':28} {'top 1':>6} {'top 3':>6} {'top 8':>6} {'MRR':>6}   bar")
+    if wanted.with_model:
+        try:
+            ranks["held out", "model"] = with_model(LLM(load_settings()), libraries)
+        except LLMError as error:
+            print(error)
+            return 1
     for (name, wording), found in ranks.items():
         count = len(found)
         top = [sum(rank is not None and rank <= k for rank in found) / count for k in (1, 3, TOP)]
         mrr = sum(1 / rank for rank in found if rank) / count
-        bar = BARS[name, wording]
+        bar = BARS.get((name, wording), 0.0)
         ok = top[-1] >= bar
         passed = passed and ok
         label = f"{name}, {wording} ({count})"

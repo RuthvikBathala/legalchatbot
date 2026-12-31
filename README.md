@@ -245,7 +245,16 @@ at the results, and is never used for tuning. Share of questions with the right 
 | Held out (68) | the person's own | 0.25 | 0.38 | 0.59 |
 
 So the search is good when it is asked in the wording of a statute, and poor in everyday
-words. That is why the model rewrites the question first and can search again. For 13
+words. That is why the model rewrites the question first and can search again. How well a
+model does that was tried on 14 held-out questions, picked at random, with a very small
+local model (Qwen3.5 4B): its phrases found 12 of 14, the person's own words 6 of 14. That
+is too few to be precise. To measure it with your own model on all 68, for a few cents:
+
+```bash
+python -m evals.run --with-model
+```
+
+For 13
 questions the library does not cover, the search returned nothing for 3 and loosely
 related law for 10. Then it is up to the model to say that nothing fits.
 

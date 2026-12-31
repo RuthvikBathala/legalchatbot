@@ -36,6 +36,13 @@ def test_no_question_is_in_both_sets():
     assert not tuned & {case["q"].lower() for case in run.HELD_OUT["covered"]}
 
 
+def test_search_can_be_measured_with_the_models_own_phrases(monkeypatch):
+    libraries = {code: library(code) for code in countries()}
+    case = {"country": "uk", "q": "I was tricked", "source": "fraud_act_2006", "sections": ["2"]}
+    monkeypatch.setattr(run, "HELD_OUT", {"covered": [case, {**case, "sections": ["999"]}]})
+    assert run.with_model(FakeLLM(), libraries) == [1, None]
+
+
 def test_the_live_check_tells_missed_law_from_unused_law():
     case = {"kind": "exception", "country": "uk", "q": "I was tricked", "cites": ["fraud_act_2006"], "sections": ["12"]}
     result = live.run(FakeLLM(), case)
