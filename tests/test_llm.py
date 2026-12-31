@@ -12,7 +12,7 @@ import pytest
 from pydantic import BaseModel
 
 from src.assistant.config import load_settings
-from src.assistant.llm import LLM, LLMError, strict_schema
+from src.assistant.llm import LLM, BrokenOff, LLMError, strict_schema
 from src.assistant.tracing import Trace, Usage
 from src.assistant.wires import Reply, ToolCall, ToolOutput, ToolSpec
 
@@ -324,7 +324,7 @@ def test_strict_schema_reaches_nested_shapes():
 @pytest.mark.parametrize("api", ["chat", "responses"])
 def test_errors_never_leak_details(server, caplog, api, status, shown):
     handler, url = server
-    handler.replies.append(failure(status, "secret detail sk-12345"))
+    handler.replies += [failure(status, "secret detail sk-12345")] * 3
     with pytest.raises(LLMError, match=shown) as caught:
         write(make_llm(url, api))
     assert "sk-12345" not in str(caught.value) + caplog.text
@@ -337,10 +337,44 @@ def test_unreachable_server():
 
 def test_a_failure_inside_the_stream(server):
     handler, url = server
-    handler.replies.append(events([{"type": "error", "code": "x", "message": "secret", "sequence_number": 1}]))
+    broken = events([{"type": "error", "code": "x", "message": "secret", "sequence_number": 1}])
+    handler.replies += [broken] * 3
     with pytest.raises(LLMError) as caught:
         write(make_llm(url, "responses"))
-    assert "secret" not in str(caught.value)
+    assert "secret" not in str(caught.value) and len(handler.requests) == 3
+    handler.replies += [broken, responses(message("Hello"))]
+    assert write(make_llm(url, "responses"))[0] == "Hello"
+
+
+def cut_off(reply: tuple, keep: int) -> tuple:
+    """The same stream, but the connection stops after a few events. Gemini really does this."""
+    return reply[0], b"\n\n".join(reply[1].split(b"\n\n")[:keep]) + b"\n\n", reply[2]
+
+
+@pytest.mark.parametrize("api", ["chat", "responses"])
+def test_half_an_answer_is_never_taken_for_a_whole_one(server, api):
+    handler, url = server
+    if api == "chat":
+        half = cut_off(chat("You may claim, ", "unless you are a manager."), 1)
+    else:
+        delta = {"type": "response.output_text.delta", "delta": "You may claim, ", "item_id": "a", "output_index": 0}
+        half = events([delta | {"content_index": 0, "sequence_number": 1, "logprobs": []}])
+    handler.replies.append(half)
+    with pytest.raises(BrokenOff):  # part of it has been shown, so whoever shows it has to start again
+        write(make_llm(url, api))
+
+
+def test_data_that_breaks_off_is_asked_for_again(server):
+    handler, url = server
+    handler.replies += [cut_off(chat('{"ok": ', "true}"), 1), chat('{"ok": true, "note": null}')]
+    assert make_llm(url).parse("s", HI, Shape, Trace()).ok
+    assert len(handler.requests[1]["messages"]) == 2  # a clean start, not a correction
+
+
+def test_a_reply_stopped_by_a_filter_counts_as_cut_short(server):
+    handler, url = server
+    handler.replies.append(chat("You may claim", finish="content_filter"))
+    assert write(make_llm(url))[1].truncated
 
 
 NO_CREDIT = {"message": "secret", "type": "insufficient_quota", "param": None, "code": "credit_balance_exhausted"}

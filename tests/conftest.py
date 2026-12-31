@@ -23,6 +23,11 @@ def no_real_provider(monkeypatch):
         monkeypatch.setenv(provider.key, "")
 
 
+@pytest.fixture(autouse=True)
+def no_waiting(monkeypatch):
+    monkeypatch.setattr("src.assistant.llm.PAUSES", (0, 0))
+
+
 @pytest.fixture(scope="session")
 def uk_library() -> Library:
     return Library(countries()["uk"])

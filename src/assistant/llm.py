@@ -39,11 +39,16 @@ _MESSAGES = {
 _ANOTHER_MODEL_MAY_WORK = {"model", "busy", "connection", "failed"}
 
 
+PAUSES = (1, 4)  # seconds before each new try when the provider breaks down
 PATIENCE = 35  # seconds one call may wait for a limit on requests per minute to pass
 
 
 class LLMError(Exception):
     """Something went wrong with the model. str(error) is written for visitors."""
+
+
+class BrokenOff(LLMError):
+    """The reply stopped halfway, after some of it had been passed on. Worth asking for again."""
 
 
 class LLM:
@@ -94,7 +99,7 @@ class LLM:
             effort=self.settings.fast_effort if fast else self.settings.effort,
         )
         for attempt in range(2):
-            reply = _drain(self._run(request, trace, shape.__name__.lower()))
+            reply = _drain(self._run(request, trace, shape.__name__.lower(), unseen=True))
             try:
                 return shape.model_validate(_parse_object(reply.text))
             except ValueError as error:  # includes pydantic's ValidationError
@@ -104,9 +109,10 @@ class LLM:
                 request = Request(**{**vars(request), "log": retry})
         raise LLMError("The assistant couldn't make sense of that. Please try again or reword it.")
 
-    def _run(self, request: Request, trace: Trace, name: str) -> Stream:
+    def _run(self, request: Request, trace: Trace, name: str, unseen: bool = False) -> Stream:
+        """`unseen` means that nobody reads along, so a reply that breaks off can simply start again."""
         models = list(dict.fromkeys(m for m in (request.model, self.settings.fallback_model) if m))
-        waited = 0.0
+        waited, pauses = 0.0, list(PAUSES)
         while models:
             model, started = models.pop(0), False
             try:
@@ -122,13 +128,22 @@ class LLM:
                         yield text
             except (openai.OpenAIError, httpx2.HTTPError) as error:
                 kind = _kind(error)
-                pause = _asked_to_wait(error) if kind == "busy" and not models else None
-                if not started and pause is not None and waited + pause <= self.patience:
-                    log.warning("%s: over its limit, waiting %.0f seconds", model, pause)
+                started = started and not unseen
+                pause = None
+                if not models and not started:
+                    if kind == "busy":
+                        pause = _asked_to_wait(error)
+                    elif kind == "failed" and pauses:
+                        pause = pauses.pop(0)
+                if pause is not None and waited + pause <= self.patience:
+                    log.warning("%s: %s, trying again in %.0f seconds", model, kind, pause)
                     with trace.span("wait"):
                         time.sleep(pause)
                     waited += pause
                     models = [model]
+                elif started and kind in ("failed", "connection"):
+                    log.warning("%s: the reply broke off", model)
+                    raise BrokenOff(_MESSAGES[kind]) from error
                 elif started or not models or kind not in _ANOTHER_MODEL_MAY_WORK:
                     log.error("%s: model call failed (%s)", model, kind)
                     raise LLMError(_MESSAGES[kind]) from error

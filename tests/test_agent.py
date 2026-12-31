@@ -9,7 +9,7 @@ from src.assistant import agent
 from src.assistant.agent import Answer, Assistant, Discard, Draft, Help, NotLegal, Questions, Step
 from src.assistant.evidence import Ledger
 from src.assistant.intake import Intake
-from src.assistant.llm import LLMError
+from src.assistant.llm import BrokenOff, LLMError
 from src.assistant.tracing import Usage
 from src.assistant.wires import Reply, ToolOutput
 
@@ -119,6 +119,14 @@ def test_talk_before_a_tool_call_is_not_the_answer(ask):
     kinds = [type(e) for e in events if isinstance(e, (Draft, Discard))]
     assert kinds == [Draft, Discard, Draft]
     assert "Let me look" not in events[-1].text
+
+
+def test_an_answer_that_breaks_off_is_written_again(ask):
+    events = ask(FakeLLM(turns=[BrokenOff("x"), "You may claim, unless you are a manager [1]."]))
+    assert events[-1].text == "You may claim, unless you are a manager [1]."
+    assert Discard in [type(e) for e in events]
+    with pytest.raises(LLMError):
+        ask(FakeLLM(turns=[BrokenOff("x")] * 3))
 
 
 def test_talk_before_the_first_heading_is_cut(ask):

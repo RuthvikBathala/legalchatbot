@@ -131,7 +131,7 @@ class ResponsesWire:
             stream=True,
             **options,
         )
-        reply = Reply(model=request.model)
+        reply, ended = Reply(model=request.model), False
         for event in events:
             if event.type in ("response.output_text.delta", "response.refusal.delta"):
                 reply.text += event.delta
@@ -141,7 +141,7 @@ class ResponsesWire:
                 if event.item.type == "function_call":
                     reply.tool_calls.append(ToolCall(event.item.call_id, event.item.name, event.item.arguments))
             elif event.type in ("response.completed", "response.incomplete"):
-                reply.truncated = event.type == "response.incomplete"
+                ended, reply.truncated = True, event.type == "response.incomplete"
                 if used := event.response.usage:
                     cached = used.input_tokens_details.cached_tokens if used.input_tokens_details else 0
                     reply.usage = Usage(used.input_tokens, cached or 0, used.output_tokens)
@@ -149,6 +149,8 @@ class ResponsesWire:
                 raise ProviderFailed(event.response.error.code if event.response.error else None)
             elif event.type == "error":
                 raise ProviderFailed(event.code)
+        if not ended:
+            raise ProviderFailed("cut_short")
         return reply
 
     @staticmethod
@@ -222,7 +224,7 @@ class ChatWire:
             stream_options={"include_usage": True},
             **options,
         )
-        reply, calls = Reply(model=request.model), []
+        reply, calls, ended = Reply(model=request.model), [], ""
         for chunk in chunks:
             if used := chunk.usage:
                 details = used.prompt_tokens_details
@@ -231,7 +233,7 @@ class ChatWire:
             if not chunk.choices:
                 continue
             choice = chunk.choices[0]
-            reply.truncated = reply.truncated or choice.finish_reason == "length"
+            ended = choice.finish_reason or ended
             for part in choice.delta.tool_calls or []:
                 call = next((c for c in calls if c["index"] == part.index), None)
                 # Some services number every call 0, or not at all, so a new id is a new call too.
@@ -246,6 +248,9 @@ class ChatWire:
             if choice.delta.content:
                 reply.text += choice.delta.content
                 yield choice.delta.content
+        if not ended:  # the connection just stopped, and half an answer about the law can be worse than none
+            raise ProviderFailed("cut_short")
+        reply.truncated = ended not in ("stop", "tool_calls", "function_call")
         reply.tool_calls = [
             ToolCall(call["id"] or f"call_{i}", call["name"], call["arguments"], call["extra"])
             for i, call in enumerate(reversed(calls))

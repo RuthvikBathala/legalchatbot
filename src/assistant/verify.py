@@ -181,11 +181,14 @@ class Background:
     today: str = ""
     said: str = ""  # everything the person wrote
     worked_out: tuple[Deadline, ...] = ()
+    missing: tuple[str, ...] = ()  # sections the person named that code couldn't find in the library
 
     def __str__(self) -> str:
         parts = [f"TODAY: {self.today}", f"WHAT THE PERSON SAID\n{self.said}"]
         if self.worked_out:
             parts.append("DATES WORKED OUT\n" + "\n".join(d.text for d in self.worked_out))
+        if self.missing:
+            parts.append("ALREADY CHECKED\n" + "\n".join(self.missing))
         return "\n\n".join(parts)
 
     def explains(self, statement: str) -> bool:
@@ -197,8 +200,10 @@ class Background:
             if deadline.law and _is_known((last.month, last.day, last.year), dates(statement)):
                 days.append((last.month, last.day, last.year))
                 periods.add((str(deadline.amount), deadline.unit.removesuffix("s")))
+        named = "|".join(re.escape(n) for note in self.missing for n in re.findall(r"\b\d+[A-Za-z]*(?=\. )", note))
+        rest = re.sub(rf"(?i)\b(?:section|article)\s+(?:{named})\b", "", statement) if named else statement
         return (
-            not _LEGAL.search(statement)
+            not _LEGAL.search(rest)
             and all(_is_known(day, days) for day in dates(statement))
             and _periods(statement) <= periods
         )

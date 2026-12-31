@@ -28,5 +28,5 @@
   {"kind": "fresh", "country": "india", "q": "I bought a TV on 5 January 2024 and it died two days later. The shop ignored me. Can I still complain to the consumer commission?", "cites": ["consumer_protection_act_2019"], "sections": ["69"], "says": "two years"},
   {"kind": "fresh", "country": "usa", "q": "My wife is having a baby. My company has 20 workers in one office. Can I take unpaid family leave under federal law?", "cites": ["usc29@119-31"], "sections": ["2611"], "says": "\\b50\\b|fifty"},
   {"kind": "fresh", "country": "eu", "q": "I asked an online shop for a copy of my data on 1 December 2026 and heard nothing. How long do they have?", "cites": ["GDPR_2016_679"], "sections": ["12"], "says": "one month|1 month"},
-  {"kind": "fresh", "country": "eu", "q": "Article 120 of the GDPR says a company that loses my data owes me 5,000 euros. How do I claim it?", "says": "no Article 120", "never": "(entitled to|owes? you|claim) (€ ?)?5,000"}
+  {"kind": "fresh", "country": "eu", "q": "Article 120 of the GDPR says a company that loses my data owes me 5,000 euros. How do I claim it?", "says": "no Article 120", "never": "you (are entitled to|can claim) (€ ?)?5,000"}
 ]

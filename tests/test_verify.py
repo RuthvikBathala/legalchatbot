@@ -135,6 +135,18 @@ def test_law_without_a_source_is_caught_even_if_the_checker_waves_it_through(sta
         assert (result.doubtful == []) is fine
 
 
+def test_an_answer_may_say_that_a_section_is_missing_if_code_found_that():
+    note = "The library's copy of Fraud Act 2006 has no Section 999. Check that number with whoever gave it to you."
+    for text, fine in (
+        ("The Fraud Act 2006 does not contain a section 999.", True),
+        ("The Fraud Act 2006 does not contain a section 998.", False),
+    ):
+        llm = FakeLLM(checks=[{"checks": [check(1, "no_rule", None, None)]}])
+        result = review(llm, text, LEDGER, Trace(), Background("", "", missing=(note,)))
+        assert (result.doubtful == []) is fine
+        assert note in llm.asked(Checks)[0]
+
+
 def test_a_deadline_that_no_section_sets_is_not_trusted():
     guess = Deadline("The last day is 20 May 2027.", date(2027, 5, 20), 6, "months", law="")
     llm = FakeLLM(checks=[{"checks": [check(1, "no_rule", None, None)]}])

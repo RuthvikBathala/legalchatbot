@@ -23,7 +23,7 @@ from src.library.search import MIN_BEST, Library, Passage
 from .citations import CheckedAnswer, check_answer
 from .evidence import Exhibit, Ledger
 from .intake import DOMAINS, Intake, run_intake
-from .llm import LLM, LLMError
+from .llm import LLM, BrokenOff, LLMError
 from .prompts import load
 from .safety import help_message, spot_urgency
 from .tools import TOOLS, Toolbox, ToolResult, day_name
@@ -144,7 +144,7 @@ class Assistant:
         written = yield from self._research(toolbox, conversation, intake, latest, follow_up, missing, trace)
         yield Step("Checking each statement against the law")
         said = "\n".join(m["content"] for m in conversation if m["role"] == "user")
-        background = Background(day_name(toolbox.today), said, tuple(ledger.dates))
+        background = Background(day_name(toolbox.today), said, tuple(ledger.dates), tuple(missing))
         reviewed = review(self.llm, _from_the_top(written.text), ledger, trace, background)
         checked = check_answer(reviewed.text, ledger, told=" ".join([self.country.scope, *missing]))
         text = "\n\n".join([*missing, *self._notes(intake, written), checked.text])
@@ -202,19 +202,25 @@ class Assistant:
     def _write(
         self, system: str, messages: list[LogItem], toolbox: Toolbox, trace: Trace, use_tools: bool
     ) -> Generator[Event, None, Reply]:
-        stream = self.llm.stream(
-            system,
-            messages,
-            trace,
-            tools=toolbox.specs(),
-            use_tools=use_tools,
-            cache_key=f"legalchatbot-{self.country.code}",
-        )
-        while True:
+        for tries_left in (2, 1, 0):
+            stream = self.llm.stream(
+                system,
+                messages,
+                trace,
+                tools=toolbox.specs(),
+                use_tools=use_tools,
+                cache_key=f"legalchatbot-{self.country.code}",
+            )
             try:
-                yield Draft(next(stream))
+                while True:
+                    yield Draft(next(stream))
             except StopIteration as done:
                 return done.value
+            except BrokenOff:  # half an answer could be missing the exception or the deadline
+                if not tries_left:
+                    raise
+                yield Discard()
+        raise AssertionError("unreachable")
 
     def _briefing(
         self,
