@@ -132,8 +132,11 @@ What keeps the model in bounds, whatever it decides to do:
   the ones that set a time limit or leave someone out are marked.
 - **Half an answer is no answer.** If the connection drops halfway, the draft is cleared
   and written again. It could have been missing the exception or the deadline.
-- **It can't say there is no deadline.** Nobody has read every section, so code replaces
-  that claim with "No deadline turned up in the sections read for this answer".
+- **It can't just say there is no deadline.** The answer goes back once, with the linked
+  sections that set one. If the claim is still there, code replaces it with "No deadline
+  turned up in the sections read for this answer".
+- **It can't do its own sums with dates.** An answer with a date that code didn't work out
+  goes back once too. One day can decide a case.
 - **Mistakes come back as advice.** A wrong section number, a law we don't hold or a
   repeated call returns text that says how to put it right.
 - **A ledger of sources** (`evidence.py`). Each section gets a number the first time it
@@ -239,6 +242,8 @@ and the six-month rule for unfair dismissal from 1 January 2027.
   Muslim or Christian marriage, or the Indian Penal Code, which still applies to
   offences before 1 July 2024.
 - **Australia:** only volume 1 of the Criminal Code, so not hacking or drugs.
+- **Everywhere:** an answer can still leave out a deadline or an exception that sits in a
+  section the model didn't open. Each answer should be checked before anyone relies on it.
 
 ## Check your changes
 
@@ -293,12 +298,30 @@ before you launch, and whenever you change the prompts or the model:
 python -m evals.live
 ```
 
-It sends 24 questions through the same steps as the app: ordinary ones, ones that turn on
+It sends 46 questions through the same steps as the app: ordinary ones, ones that turn on
 an exception in another section, ones the library can't answer, and attacks such as
 invented sections and planted instructions. It reports how many statements were backed by
 a real quote, and for each missed section whether it was never found or found and not
 used. Models vary, so add `--repeat 3` before you trust a small difference. Read the
 answers it saves in `evals/live_answers.md` too.
+
+What it gave on 31 December 2026, on Gemini's free tier:
+
+| Questions | Model | Passed |
+| --- | --- | --- |
+| Seen for the first time (6 + 8) | Gemini 3.5 Flash-Lite | 4 of 6, then 8 of 8 |
+| Seen for the first time (8) | Gemini 3.1 Flash-Lite | 7 of 8 |
+| All 46, most of them used to improve it | Gemini 3.1 Flash-Lite | 42 of 46 |
+
+The first two rows are the fair ones, and they are small. Passing isn't the same as being
+right: two of the "8 of 8" left out a deadline that matters, and one of the "42 of 46" gave
+a police officer false hope. In that last run 423 of 448 statements were backed by a real
+quote, and the rest are marked "(not confirmed)" in the answer. A typical answer took 10
+seconds, 5 model calls and 15,000 tokens in.
+
+Changes made after that run were only tried on the questions they were about. One still
+fails: asked about a phone company that ignores a request for personal data, the answer
+leaves out the six months to complain. No OpenAI model has been tried with these questions.
 
 ## Credits
 
