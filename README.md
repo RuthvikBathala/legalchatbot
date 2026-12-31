@@ -44,7 +44,7 @@ You need Python 3.11 or newer and one way to run a language model:
 | Provider | Setting | Notes |
 | --- | --- | --- |
 | OpenAI | `OPENAI_API_KEY` | Paid |
-| Google Gemini | `GEMINI_API_KEY` | Has a free tier with a small daily limit. Google uses what is sent on the free tier to improve its products, so use the paid tier for a public site |
+| Google Gemini | `GEMINI_API_KEY` | Has a free tier: in December 2026, 15 calls a minute and 500 a day for each Flash-Lite model, so about 80 to 100 questions a day. Google uses what is sent on the free tier to improve its products, so use the paid tier for a public site |
 | Groq, OpenRouter | `GROQ_API_KEY`, `OPENROUTER_API_KEY` | Many models. Also set `LLM_MODEL` to one that supports tool calling |
 | Your own machine, with Ollama | `LLM_PROVIDER=ollama` | No key. Also set `LLM_MODEL`. Small models make more mistakes, and need a good graphics card to be quick |
 | Anything else that is compatible with OpenAI | `OPENAI_API_KEY`, `OPENAI_BASE_URL` | Also set `LLM_MODEL` and `LLM_PROVIDER_NAME` |
@@ -127,6 +127,13 @@ What keeps the model in bounds, whatever it decides to do:
 
 - **Limits.** Six rounds, six tool calls at once, two minutes and 120,000 tokens for one
   answer. When they run out it has to write with what it has.
+- **Whole sections, not snippets.** Short sections from the first search are shown in full,
+  with the Part or Division they are in. Other sections that mention them are listed, and
+  the ones that set a time limit or leave someone out are marked.
+- **Half an answer is no answer.** If the connection drops halfway, the draft is cleared
+  and written again. It could have been missing the exception or the deadline.
+- **It can't say there is no deadline.** Nobody has read every section, so code replaces
+  that claim with "No deadline turned up in the sections read for this answer".
 - **Mistakes come back as advice.** A wrong section number, a law we don't hold or a
   repeated call returns text that says how to put it right.
 - **A ledger of sources** (`evidence.py`). Each section gets a number the first time it
@@ -250,9 +257,9 @@ at the results, and is never used for tuning. Share of questions with the right 
 | Questions | Wording | First | Top 3 | Top 8 |
 | --- | --- | --- | --- | --- |
 | Tuned on (68) | statute | 0.87 | 0.96 | 1.00 |
-| Tuned on (68) | the person's own | 0.38 | 0.56 | 0.79 |
+| Tuned on (68) | the person's own | 0.38 | 0.56 | 0.78 |
 | Held out (68) | statute | 0.88 | 0.94 | 1.00 |
-| Held out (68) | the person's own | 0.25 | 0.38 | 0.59 |
+| Held out (68) | the person's own | 0.24 | 0.38 | 0.59 |
 
 So the search is good when it is asked in the wording of a statute, and poor in everyday
 words. That is why the model rewrites the question first and can search again. How well a

@@ -144,9 +144,48 @@ def test_longest_run_ignores_a_stray_number():
     assert [s[2] for s in ex._increasing(starts)] == ["1", "2", "3", "4", "5", "5A", "6"]
 
 
+@pytest.mark.parametrize(
+    ("country", "source_id", "headings"),
+    [
+        ("canada", "canada_labour_code", {"251.01": "Making of complaint", "251.1": None}),
+        ("canada", "criminal_code", {"342.1": "Unauthorized use of computer", "718.2": "Other sentencing principles"}),
+        ("usa", "usc42_ch1to6A_Secs1to300mm-64@119-31", {"300f": "Definitions", "300aa–1": None}),
+        ("usa", "usc21@119-31", {"360c": "Classification of devices intended for human use", "360bbb–3": None}),
+        ("australia", "C2025C00060VOL01", {"80.1A": "Definitions", "104.28A": "Interlocutory proceedings"}),
+    ],
+)
+def test_no_section_is_lost_to_odd_numbering(country, source_id, headings, monkeypatch):
+    """Each country squeezes in new sections its own way. One that seems out of order gets dropped, and its
+    text then goes under the number of the one before it. That happened to 472 sections."""
+    lost, real = set(), ex._increasing
+
+    def spy(starts, *order):
+        kept = real(starts, *order)
+        lost.update({(n, title) for _, _, n, title in starts} - {(n, title) for _, _, n, title in kept})
+        return kept
+
+    monkeypatch.setattr(ex, "_increasing", spy)
+    sections = load(country, source_id)
+    for number, heading in headings.items():
+        assert number in sections and heading in (None, sections[number].heading)
+    printed_once = {n for n, title in lost if title and n not in sections and not title.startswith("See ")}
+    assert printed_once == set()
+
+
 def test_section_numbers_sort_like_a_lawyer_would():
     numbers = ["105A.1", "10", "9", "10A", "105.2", "11"]
     assert sorted(numbers, key=ex._number_key) == ["9", "10", "10A", "11", "105.2", "105A.1"]
+    canadian = ["252", "251.11", "251.1", "251.01", "251", "251.101", "251.001"]
+    assert sorted(canadian, key=ex._decimal_key) == [
+        "251",
+        "251.001",
+        "251.01",
+        "251.1",
+        "251.101",
+        "251.11",
+        "252",
+    ]
+    assert sorted(["300aa–1", "300z", "300f", "300"], key=ex._us_key) == ["300", "300f", "300z", "300aa–1"]
 
 
 def test_long_sections_are_split_but_nothing_is_lost():

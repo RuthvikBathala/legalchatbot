@@ -84,9 +84,33 @@ def _after(lines: list[Line], pattern: str, last: bool = False) -> list[Line]:
 # --------------------------------------------------------------------------
 
 
+Start = tuple[int, int, str, str]  # (match start, body start, number, heading)
+
+
 def _number_key(number: str) -> tuple:
     """Sort key so that 9 < 10 < 10A < 10B < 11, and 82.4 < 82.10."""
     return tuple((int(d), s) for d, s in re.findall(r"(\d+)([A-Za-z]*)", number))
+
+
+def _decimal_key(number: str) -> tuple:
+    """Canada squeezes new sections in like decimals: 251 < 251.001 < 251.01 < 251.1 < 251.101 < 251.11 < 252."""
+    whole, *rest = number.split(".")
+    return (int(whole), *rest)
+
+
+def _us_key(number: str) -> tuple:
+    """300z < 300aa: Congress starts again with two letters when it runs out."""
+    return tuple((n, len(letters), letters) for n, letters in _number_key(number))
+
+
+def _australian_order(starts: list[Start]) -> Callable[[str], tuple]:
+    """Australia prints 80.1A before 80.1, but 104.28A after 104.28. So letters at the end don't count,
+    and the printed order decides."""
+    order: dict[str, tuple] = {}
+    for position, (_, _, number, _) in enumerate(starts):
+        *front, (last, _) = _number_key(number)
+        order.setdefault(number, (*front, (last,), position))
+    return order.__getitem__
 
 
 def _reflow(text: str) -> str:
@@ -159,9 +183,6 @@ def _place_name(levels: list[str], title: str) -> str:
     return ", ".join(levels) + (f": {title}" if title and levels else "")
 
 
-Start = tuple[int, int, str, str]  # (match start, body start, number, heading)
-
-
 def _build(lines: list[Line], find_starts: Callable[[str], list[Start]]) -> list[Section]:
     offsets, pages, parts, position = [], [], [], 0
     for page, line in lines:
@@ -186,7 +207,7 @@ def _build(lines: list[Line], find_starts: Callable[[str], list[Start]]) -> list
     return sections
 
 
-def _increasing(starts: list[Start]) -> list[Start]:
+def _increasing(starts: list[Start], key_of: Callable[[str], tuple] = _number_key) -> list[Start]:
     """Drop false starts by keeping the longest run of rising section numbers.
 
     A stray "31 ..." inside section 2 would wipe out sections 3 to 30 if we
@@ -197,7 +218,7 @@ def _increasing(starts: list[Start]) -> list[Start]:
     tail_items: list[int] = []
     parent: list[int] = [-1] * len(starts)
     for i, item in enumerate(starts):
-        key = _number_key(item[2])
+        key = key_of(item[2])
         if not key:
             continue
         at = bisect.bisect_left(tails, key)
@@ -228,9 +249,11 @@ def _schedules(text: str, pattern: str) -> list[Start]:
     return found
 
 
-def _with_schedules(found: list[Start], schedules: list[Start]) -> list[Start]:
+def _with_schedules(
+    found: list[Start], schedules: list[Start], key_of: Callable[[str], tuple] = _number_key
+) -> list[Start]:
     """Join sections and schedules, ignoring schedule headings printed before the last section."""
-    body = _increasing(found)
+    body = _increasing(found, key_of)
     last = body[-1][0] if body else 0
     return body + [item for item in schedules if item[0] > last]
 
@@ -281,7 +304,7 @@ def uscode(path: Path, pages=None, start: str = r"^§\d+[\w–\-]*\. .+$") -> li
         found = []
         for m in re.finditer(r"(?m)^(?:§|Rule )(\d+[\w–\-]*(?:\.\d+)?)\. (.+)$", text):
             found.append(_titled(text, m, m.group(1), 2))
-        return _increasing(found)
+        return _increasing(found, _us_key)
 
     return _build(body, starts)
 
@@ -335,7 +358,7 @@ def canada(path: Path, pages=None) -> list[Section]:
             found.append((note_at, m.end(), m.group(1), note))
         schedules = _schedules(text, r"(?m)^SCHEDULE(?: ([IVXL]+|\d+(?:\.\d+)?))?$")
         first = schedules[0][0] if schedules else len(text)
-        return _with_schedules([item for item in found if item[0] < first], schedules)
+        return _with_schedules([item for item in found if item[0] < first], schedules, _decimal_key)
 
     return _build(kept, starts)
 
@@ -500,7 +523,7 @@ def australia(path: Path, pages=None) -> list[Section]:
         found = []
         for m in re.finditer(r"(?m)^(\d{1,3}[A-Z]{0,2}\.\d{1,3}[A-Z]{0,2}) ([A-Z].*)$", text):
             found.append(_titled(text, m, m.group(1), 2))
-        return _increasing(found)
+        return _increasing(found, _australian_order(found))
 
     return _build(lines, starts)
 
@@ -523,7 +546,7 @@ def australia_plain(path: Path, pages=None) -> list[Section]:
         found = []
         for m in re.finditer(r"(?m)^(\d{1,3}[A-Z]{0,3}) ([A-Z].*)$", text):
             found.append(_titled(text, m, m.group(1), 2))
-        return _increasing(found)
+        return _increasing(found, _australian_order(found))
 
     return _build(lines, starts)
 
