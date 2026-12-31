@@ -26,7 +26,7 @@ PROVIDERS = {
         "Google",
         "GEMINI_API_KEY",
         "https://generativelanguage.googleapis.com/v1beta/openai/",
-        model="gemini-3.8-flash",
+        model="gemini-3.5-flash-lite",
         fast_effort="low",
     ),
     "groq": Provider("Groq", "GROQ_API_KEY", "https://api.groq.com/openai/v1"),

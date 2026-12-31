@@ -69,7 +69,7 @@ The first question downloads a small embedding model (about 70 MB).
 | Name | Default | What it does |
 | --- | --- | --- |
 | `LLM_PROVIDER` | the first one with a key | `openai`, `gemini`, `groq`, `openrouter` or `ollama` |
-| `LLM_MODEL` | `gpt-6-luna` or `gemini-3.8-flash` | Model that researches and writes. It must support tool calling |
+| `LLM_MODEL` | `gpt-6-luna` or `gemini-3.5-flash-lite` | Model that researches and writes. It must support tool calling |
 | `LLM_FAST_MODEL` | same as `LLM_MODEL` | Reads the question and checks the answer. A cheaper model can do |
 | `LLM_FALLBACK_MODEL` | none | Takes over when `LLM_MODEL` is down or over its limit |
 | `LLM_EFFORT`, `LLM_FAST_EFFORT` | the model's own, `low` | How hard the models think |
