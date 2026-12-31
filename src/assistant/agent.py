@@ -25,9 +25,9 @@ from .intake import DOMAINS, Intake, run_intake
 from .llm import LLM, LLMError
 from .prompts import load
 from .safety import help_message, spot_urgency
-from .tools import TOOLS, Toolbox, ToolResult
+from .tools import TOOLS, Toolbox, ToolResult, day_name
 from .tracing import Trace
-from .verify import Review, review
+from .verify import Background, Review, review
 from .wires import LogItem, Message, Reply, ToolOutput
 
 log = logging.getLogger("legalchatbot")
@@ -140,7 +140,9 @@ class Assistant:
         toolbox = Toolbox(self.library, ledger, self.today)
         written = yield from self._research(toolbox, conversation, intake, latest, follow_up, trace)
         yield Step("Checking each statement against the law")
-        reviewed = review(self.llm, written.text, ledger, trace, _background(toolbox, conversation))
+        said = "\n".join(m["content"] for m in conversation if m["role"] == "user")
+        background = Background(day_name(toolbox.today), said, tuple(ledger.dates))
+        reviewed = review(self.llm, _from_the_top(written.text), ledger, trace, background)
         checked = check_answer(reviewed.text, ledger)
         text = "\n\n".join([*self._notes(intake, written), checked.text])
         yield Answer(text, checked, reviewed, tuple(ledger[n] for n in sorted(checked.cited)), trace)
@@ -221,7 +223,7 @@ class Assistant:
     ) -> str:
         """What the model starts from: the facts, the first search, and how to answer."""
         ledger = toolbox.ledger
-        parts = [_today(toolbox), f"SITUATION\n{_situation(intake)}"]
+        parts = [f"TODAY: {day_name(toolbox.today)}", f"SITUATION\n{_situation(intake)}"]
         if follow_up and len(ledger):
             cited = _cited_before(conversation, ledger)
             if cited:
@@ -264,18 +266,9 @@ class Assistant:
         return notes
 
 
-def _today(toolbox: Toolbox) -> str:
-    today = toolbox.today
-    return f"TODAY: {today:%A} {today.day} {today:%B %Y}"
-
-
-def _background(toolbox: Toolbox, conversation: list[Message]) -> str:
-    """What the checker needs besides the law, so that it can catch a wrong fact or date too."""
-    said = "\n".join(m["content"] for m in conversation if m["role"] == "user")
-    parts = [_today(toolbox), f"WHAT THE PERSON SAID\n{said}"]
-    if toolbox.ledger.dates:
-        parts.append("DATES WORKED OUT\n" + "\n".join(toolbox.ledger.dates))
-    return "\n\n".join(parts)
+def _from_the_top(answer: str) -> str:
+    """Without what a model may say to itself before a first answer, which starts with a heading."""
+    return answer[max(0, answer.find("### Short answer")) :]
 
 
 def _situation(intake: Intake) -> str:

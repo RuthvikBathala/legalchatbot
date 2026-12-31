@@ -85,9 +85,13 @@ def find_definition(country: CountryCode, term: str, law: OneLaw = None) -> str:
 
 
 @_tool(CalculateDeadline)
-def calculate_deadline(start_date: str, amount: int, unit: Literal["days", "weeks", "months", "years"]) -> str:
+def calculate_deadline(
+    start_date: str, amount: int, unit: Literal["days", "weeks", "months", "years"], first_day_counts: bool = False
+) -> str:
     # The dates are the same everywhere, but a toolbox belongs to a library.
-    return _run("uk", "calculate_deadline", start_date=start_date, amount=amount, unit=unit)
+    return _run(
+        "uk", "calculate_deadline", start_date=start_date, amount=amount, unit=unit, first_day_counts=first_day_counts
+    )
 
 
 if __name__ == "__main__":

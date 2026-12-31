@@ -23,8 +23,10 @@ India and the European Union.
   the words of the law that back each statement, and plain code then looks for those
   words in the source. What fails is corrected or taken out. If it still fails, it is
   marked "(not confirmed)". The words that passed are highlighted in the source.
-- **Dates are never the model's own.** Code works out the deadlines. A date in the
-  answer that didn't come from you, the law or that calculation fails the check.
+- **Dates are never the model's own.** Code works out the deadlines, and reads the
+  section to see whether the first day counts, because one day can decide a claim. A
+  date in the answer that didn't come from you, the law or that calculation fails the
+  check. So does a time limit or a section that is stated without a source.
 - **Code has the last word.** A statement that points to a source that doesn't
   exist is marked "(no source)". If the answer names a section that the assistant
   never read, the page says so.

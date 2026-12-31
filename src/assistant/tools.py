@@ -24,6 +24,7 @@ from .wires import ToolCall, ToolSpec
 
 RESULTS = 6
 PART_CHARS = 6000  # one part of a long section
+NUMBERS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
 
 
 class SearchLaw(BaseModel):
@@ -52,11 +53,16 @@ class FindDefinition(BaseModel):
 
 
 class CalculateDeadline(BaseModel):
-    """Add a time limit to a date. Always use this for dates instead of working them out yourself."""
+    """Add a time limit to a date. Always use this for dates instead of working them out yourself, and read the
+    section that sets the limit first, because its wording decides which day is the last."""
 
     start_date: str = Field(description="The day the time starts to run, as YYYY-MM-DD.")
     amount: int
     unit: Literal["days", "weeks", "months", "years"]
+    first_day_counts: bool = Field(
+        description='true if the law says "beginning with" or "beginning on" that day, false if it says "after", '
+        '"from" or "of" it.'
+    )
 
 
 TOOLS: dict[str, type[BaseModel]] = {
@@ -107,7 +113,7 @@ class Toolbox:
         try:
             raw = json.loads(call.arguments or "{}")
             # Services that don't enforce the schema let models leave out what doesn't matter.
-            given = {"law": None, "part": 1, **raw} if isinstance(raw, dict) else raw
+            given = {"law": None, "part": 1, "first_day_counts": False, **raw} if isinstance(raw, dict) else raw
             wanted = shape.model_validate(given)
         except ValidationError as error:
             wrong = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors())
@@ -178,21 +184,36 @@ class Toolbox:
             end = _add(start, wanted.amount, wanted.unit)
         except (ValueError, OverflowError):
             return ToolResult("That isn't a date this can work with. Use YYYY-MM-DD.", "", ok=False)
+        why = ""
+        first_day_counts = wanted.first_day_counts
+        if not first_day_counts and (law := self._begins_with(wanted.amount, wanted.unit)):
+            first_day_counts, why = True, f" The first day counts, because {law} says “beginning with” or “on”."
+        if first_day_counts:
+            # A period that begins with the 5th ends on the 4th. One that begins with 31 August and would
+            # end on 31 February has already been cut to the last day of the month, so it stays there.
+            if wanted.unit in ("days", "weeks") or end.day == start.day:
+                end -= timedelta(days=1)
+            why = why or " The first day counts."
         away = (end - self.today).days
         when = "today" if away == 0 else f"{away} days from now" if away > 0 else f"{-away} days ago"
-        early = end - timedelta(days=1)
         result = (
-            f"{wanted.amount} {wanted.unit} after {_day(start)} is {_day(end)} ({when}). "
-            f"If the law counts the first day itself (“beginning with”), the last day is {_day(early)}. "
+            f"{wanted.amount} {wanted.unit} from {day_name(start)}: the last day is {day_name(end)} ({when}).{why} "
             "Weekends, holidays and extensions are not considered."
         )
         self.ledger.dates.append(result)
         return ToolResult(
             result,
-            f"Worked out {wanted.amount} {wanted.unit} from {_day(start)}",
+            f"Worked out {wanted.amount} {wanted.unit} from {day_name(start)}",
         )
 
     # Helpers ----------------------------------------------------------------
+
+    def _begins_with(self, amount: int, unit: str) -> str:
+        """The section that sets this very limit and counts its first day, such as "six months beginning
+        with". One day decides a case, so this isn't left to the model."""
+        number = f"(?:{amount}|{NUMBERS[amount]})" if amount < len(NUMBERS) else str(amount)
+        limit = re.compile(rf"\b{number}\s+{unit[:-1]}s?\W+beginning\s+(?:with|on)\b", re.IGNORECASE)
+        return next((exhibit.label for exhibit in self.ledger if limit.search(exhibit.text)), "")
 
     def present(self, passages: list[Passage]) -> str:
         """Add passages to the ledger and lay them out, without repeating text already shown."""
@@ -253,5 +274,5 @@ def _add(start: date, amount: int, unit: str) -> date:
     return date(year, month, min(start.day, calendar.monthrange(year, month)[1]))
 
 
-def _day(day: date) -> str:
+def day_name(day: date) -> str:
     return f"{day:%A} {day.day} {day:%B %Y}"

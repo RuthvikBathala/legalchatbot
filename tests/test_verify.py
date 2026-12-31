@@ -3,7 +3,7 @@ from conftest import FakeLLM, ledger_of, make_passage
 
 from src.assistant.llm import LLMError
 from src.assistant.tracing import Trace
-from src.assistant.verify import Checks, Fixes, dates, find_quote, put_back, review, split_statements
+from src.assistant.verify import Background, Checks, Fixes, dates, find_quote, put_back, review, split_statements
 
 LAW = "A person commits an offence if he dishonestly makes a false representation, and intends to make a gain."
 LEDGER = ledger_of(make_passage("2", LAW), make_passage("7", "A claim must be brought within six years."))
@@ -80,7 +80,7 @@ def test_reading_dates():
     assert dates("You may 2 or 3 times ask. In May 2027 it ends. Within 30 days.") == []
 
 
-BACKGROUND = "TODAY: Wednesday 30 December 2026\n\nWHAT THE PERSON SAID\nMy last day was 20/11/2026."
+BACKGROUND = Background("Wednesday 30 December 2026", "My last day was 20/11/2026. I worked there for five years.")
 
 
 @pytest.mark.parametrize(
@@ -97,6 +97,26 @@ def test_a_date_must_come_from_somewhere(answer, fine):
     result = review(llm, answer, LEDGER, Trace(), BACKGROUND)
     assert (result.doubtful == []) is fine
     assert "TODAY: Wednesday 30 December 2026" in llm.asked(Checks)[0]
+
+
+@pytest.mark.parametrize(
+    ("statement", "fine"),
+    [
+        ("You worked there for 5 years and left on 20 November 2026.", True),
+        ("Write to your employer and keep a copy.", True),
+        ("Deadlines often exist, so ask a lawyer soon.", True),
+        ("The main time limit is six months.", False),
+        ("The main deadline is 20 May 2027.", False),
+        ("Section 207B says you must try to settle first.", False),
+        ("You are entitled to your job back.", False),
+        ("Give them 14 days to reply.", False),
+    ],
+)
+def test_law_without_a_source_is_caught_even_if_the_checker_waves_it_through(statement, fine):
+    background = Background(BACKGROUND.today, BACKGROUND.said, ("The last day is Thursday 20 May 2027.",))
+    llm = FakeLLM(checks=[{"checks": [check(1, "no_rule", None, None)]}])
+    result = review(llm, statement, LEDGER, Trace(), background)
+    assert (result.doubtful == []) is fine
 
 
 # The review --------------------------------------------------------------------------

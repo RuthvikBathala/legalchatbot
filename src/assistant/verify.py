@@ -2,9 +2,9 @@
 
 A second reading by the model, which sees only the statements and the sources, judges
 each one and copies out the words that back it. Code then looks for those words in the
-source, so a made-up quote counts for nothing, and for every date, which must come from the
-person, the law or the date tool. What fails is rewritten or taken out once, checked again,
-and marked if it still fails.
+source, so a made-up quote counts for nothing. Code also has its own idea of what needs a
+source: a date, a time limit or a section that the person didn't mention. What fails is
+rewritten or taken out once, checked again, and marked if it still fails.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from .evidence import Ledger, show
 from .llm import LLM, LLMError
 from .prompts import load
+from .tools import NUMBERS
 from .tracing import Trace
 
 log = logging.getLogger("legalchatbot")
@@ -144,6 +145,43 @@ def _is_known(day: Day, known: Iterable[Day]) -> bool:
     return any(day[:2] == other[:2] and (None in (day[2], other[2]) or day[2] == other[2]) for other in known)
 
 
+_NUMBERS = {word: str(i) for i, word in enumerate(NUMBERS)} | {"thirty": "30", "sixty": "60", "ninety": "90"}
+_PERIOD = re.compile(rf"\b(\d+|{'|'.join(_NUMBERS)})[\s-]+(?:\w+\s+)?(day|week|month|year)s?\b", re.IGNORECASE)
+_LEGAL = re.compile(
+    r"\b(?:sections?|ss?\.|articles?|schedule|rule)\s*\d|§|\b(?:offence|offense|entitled|liable|imprison\w*)\b",
+    re.IGNORECASE,
+)
+
+
+def _periods(text: str) -> set[tuple[str, str]]:
+    return {(_NUMBERS.get(n.lower(), n), unit.lower()) for n, unit in _PERIOD.findall(text)}
+
+
+@dataclass(frozen=True)
+class Background:
+    """What an answer may rest on besides the law."""
+
+    today: str = ""
+    said: str = ""  # everything the person wrote
+    worked_out: tuple[str, ...] = ()  # results of the date tool
+
+    def __str__(self) -> str:
+        parts = [f"TODAY: {self.today}", f"WHAT THE PERSON SAID\n{self.said}"]
+        if self.worked_out:
+            parts.append("DATES WORKED OUT\n" + "\n".join(self.worked_out))
+        return "\n\n".join(parts)
+
+    def explains(self, statement: str) -> bool:
+        """Whether a statement without a source really says nothing about the law: every date and
+        period in it is the person's own, and it names no section, offence or right."""
+        theirs = [*dates(self.today), *_typed_dates(self.said)]
+        return (
+            not _LEGAL.search(statement)
+            and all(_is_known(day, theirs) for day in dates(statement))
+            and _periods(statement) <= _periods(self.said)
+        )
+
+
 # The review ---------------------------------------------------------------------
 
 
@@ -172,9 +210,8 @@ def find_quote(text: str, quote: str) -> list[str]:
     return found if sum(len(re.findall(r"\w+", piece)) for piece in found) >= MIN_QUOTE_WORDS else []
 
 
-def review(llm: LLM, answer: str, ledger: Ledger, trace: Trace, background: str = "") -> Review:
-    """`background` is what else a statement may rest on: today's date, what the person said,
-    and the dates that were worked out."""
+def review(llm: LLM, answer: str, ledger: Ledger, trace: Trace, background: Background | None = None) -> Review:
+    background = background or Background()
     statements = split_statements(answer)
     if not statements or not len(ledger):
         return Review(answer, done=not statements)
@@ -214,14 +251,14 @@ def _check(
     ledger: Ledger,
     result: Review,
     trace: Trace,
-    background: str,
+    background: Background,
 ) -> list[tuple[Statement, str]]:
     """Returns the statements that fail, each with the reason."""
     rows = "\n".join(f"{s.id}. {s.text}" for s in statements)
     request = f"{_sources(statements, ledger)}\n\n{background}\n\nSTATEMENTS\n{rows}"
     checks = llm.parse(load("verify"), [{"role": "user", "content": request}], Checks, trace).checks
     by_id = {check.id: check for check in checks}
-    known = _typed_dates(background) + [day for e in ledger for day in dates(f"{e.text} {e.update}")]
+    known = _typed_dates(str(background)) + [day for e in ledger for day in dates(f"{e.text} {e.update}")]
     wrong = []
     for statement in statements:
         if strange := [day for day in dates(statement.text) if not _is_known(day, known)]:
@@ -233,6 +270,9 @@ def _check(
             # Nothing to back, unless it points to a source all the same.
             if statement.cites:
                 reason = "It points to a source that wasn't shown to back it. If it states no law, drop the number."
+                wrong.append((statement, reason))
+            elif not background.explains(statement.text):
+                reason = "It says something about the law without a source. Add the source's number, or leave that out."
                 wrong.append((statement, reason))
             continue
         if check.verdict == "supported":
@@ -268,7 +308,7 @@ def _correct(
     texts: dict[int, str],
     ledger: Ledger,
     trace: Trace,
-    background: str,
+    background: Background,
 ) -> list[Statement]:
     statements = [statement for statement, _ in wrong]
     rows = "\n".join(f"{s.id}. {s.text}\n   What is wrong: {reason}" for s, reason in wrong)
@@ -287,7 +327,7 @@ def _correct(
 def _is_pasted(text: str, original: str, ledger: Ledger) -> bool:
     """Whether a "correction" is the law copied out instead of an explanation of it."""
     words = len(text.split())
-    copied = words > 12 and any(find_quote(exhibit.text, re.sub(_CITES, "", text)) for exhibit in ledger)
+    copied = words > 12 and any(find_quote(f"{e.text}\n{e.update}", re.sub(_CITES, "", text)) for e in ledger)
     return copied or words > 2 * len(original.split()) + 10
 
 

@@ -116,6 +116,37 @@ def test_deadlines(box, start, amount, unit, end):
     assert end in use(box, "calculate_deadline", start_date=start, amount=amount, unit=unit).text
 
 
+def test_the_wording_of_the_law_decides_whether_the_first_day_counts(box):
+    """Section 111 gives "six months beginning with" the last day. The model can't get this one wrong."""
+    six_months = {"start_date": "2026-11-20", "amount": 6, "unit": "months"}
+    assert "Thursday 20 May 2027" in use(box, "calculate_deadline", **six_months, first_day_counts=False).text
+    assert "Wednesday 19 May 2027" in use(box, "calculate_deadline", **six_months, first_day_counts=True).text
+
+    use(box, "read_section", law="Employment Rights Act 1996", section="111")
+    again = Toolbox(box.library, box.ledger, box.today)
+    result = use(again, "calculate_deadline", **six_months, first_day_counts=False)
+    assert "Wednesday 19 May 2027" in result.text and "20 May" not in result.text
+    assert "because Employment Rights Act 1996, Section 111 says" in result.text
+    other = use(again, "calculate_deadline", start_date="2026-11-20", amount=5, unit="months", first_day_counts=False)
+    assert "20 April 2027" in other.text
+
+
+@pytest.mark.parametrize(
+    ("start", "amount", "unit", "last"),
+    [
+        ("2026-08-31", 6, "months", "28 February 2027"),  # there is no 31 February
+        ("2026-11-29", 3, "months", "28 February 2027"),
+        ("2026-11-28", 3, "months", "27 February 2027"),
+        ("2027-03-01", 3, "months", "31 May 2027"),
+        ("2028-02-29", 1, "years", "28 February 2029"),
+        ("2026-12-01", 14, "days", "14 December 2026"),
+    ],
+)
+def test_a_period_that_counts_its_first_day_ends_on_the_right_day(box, start, amount, unit, last):
+    result = use(box, "calculate_deadline", start_date=start, amount=amount, unit=unit, first_day_counts=True)
+    assert f" {last} (" in result.text
+
+
 # When the model gets it wrong ------------------------------------------------------
 
 

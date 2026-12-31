@@ -91,6 +91,11 @@ def test_talk_before_a_tool_call_is_not_the_answer(ask):
     assert "Let me look" not in events[-1].text
 
 
+def test_talk_before_the_first_heading_is_cut(ask):
+    llm = FakeLLM(answer="Now I have it all.\n\n### Short answer\nYou may have a claim [1].")
+    assert ask(llm)[-1].text == "### Short answer\nYou may have a claim [1]."
+
+
 def test_it_cannot_research_forever(ask):
     searches = [calls(("search_law", {"query": f"fraud offence number {i}", "law": None})) for i in range(9)]
     llm = FakeLLM(turns=searches[:2])
@@ -150,7 +155,8 @@ def test_sources_keep_their_numbers_in_a_follow_up(ask):
 def test_dates_from_the_tool_may_be_used_and_others_may_not(ask):
     count = ("calculate_deadline", {"start_date": "2026-11-20", "amount": 6, "unit": "months"})
     asked = [{"role": "user", "content": "My last day was 20 November 2026"}]
-    right = ask(FakeLLM(turns=[calls(count), "The last day to claim is 19 May 2027 [1]."]), asked)[-1]
+    read = ("read_section", {"law": "Employment Rights Act 1996", "section": "111", "part": 1})
+    right = ask(FakeLLM(turns=[calls(read, count), "The last day to claim is 19 May 2027 [1]."]), asked)[-1]
     assert "not confirmed" not in right.text
     wrong = ask(FakeLLM(turns=["The last day to claim is 19 June 2027 [1]."]), asked)[-1]
     assert "19 June 2027 [1] (not confirmed)." in wrong.text
