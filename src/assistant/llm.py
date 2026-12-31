@@ -24,14 +24,18 @@ log = logging.getLogger("legalchatbot")
 
 Shape = TypeVar("Shape", bound=BaseModel)
 
-# Worth asking another model. A refused key or a bad request would fail there too.
-_TEMPORARY = (
-    openai.RateLimitError,
-    openai.InternalServerError,
-    openai.APIConnectionError,  # includes timeouts
-    openai.NotFoundError,  # the model was withdrawn
-    httpx2.HTTPError,  # the connection dropped while the reply was arriving
-)
+# What visitors are told, by what went wrong.
+_MESSAGES = {
+    "key": "The assistant's API key was refused. The site owner needs to fix this.",
+    "credit": "The assistant's account with its AI provider is out of credit. The site owner needs to top it up.",
+    "model": "The configured AI model isn't available. The site owner needs to fix this.",
+    "busy": "The assistant is busy or has reached its usage limit. Please try again in a few minutes.",
+    "connection": "The assistant couldn't be reached. Check your connection and try again.",
+    "failed": "Something went wrong while writing the answer. Please try again.",
+    "request": "Something went wrong while writing the answer. Please try again.",
+}
+# Worth asking another model. A refused key, an empty account or a bad request would fail there too.
+_ANOTHER_MODEL_MAY_WORK = {"model", "busy", "connection", "failed"}
 
 
 class LLMError(Exception):
@@ -109,9 +113,11 @@ class LLM:
                         started = True
                         yield text
             except (openai.OpenAIError, httpx2.HTTPError) as error:
-                if started or model == models[-1] or not isinstance(error, _TEMPORARY):
-                    raise _explain(error) from error
-                log.warning("%s failed (%s), trying %s", model, type(error).__name__, models[-1])
+                kind = _kind(error)
+                if started or model == models[-1] or kind not in _ANOTHER_MODEL_MAY_WORK:
+                    log.error("%s: model call failed (%s)", model, kind)
+                    raise LLMError(_MESSAGES[kind]) from error
+                log.warning("%s: model call failed (%s), trying %s", model, kind, models[-1])
         raise AssertionError("unreachable")
 
 
@@ -155,14 +161,19 @@ def _reason(error: ValueError) -> str:
     return "it wasn't one valid JSON object"
 
 
-def _explain(error: Exception) -> LLMError:
-    log.error("model call failed: %s", type(error).__name__)
+def _kind(error: Exception) -> str:
+    """What went wrong. A provider can refuse with an HTTP status or halfway through a stream."""
+    codes = {getattr(error, "code", None), getattr(error, "type", None)}
     if isinstance(error, (openai.AuthenticationError, openai.PermissionDeniedError)):
-        return LLMError("The assistant's API key was refused. The site owner needs to fix this.")
+        return "key"
+    if "insufficient_quota" in codes:
+        return "credit"
     if isinstance(error, openai.NotFoundError):
-        return LLMError("The configured AI model isn't available. The site owner needs to fix this.")
-    if isinstance(error, openai.RateLimitError):
-        return LLMError("The assistant is busy or has reached its usage limit. Please try again in a few minutes.")
-    if isinstance(error, (openai.APIConnectionError, httpx2.HTTPError)):
-        return LLMError("The assistant couldn't be reached. Check your connection and try again.")
-    return LLMError("Something went wrong while writing the answer. Please try again.")
+        return "model"
+    if isinstance(error, openai.RateLimitError) or "rate_limit_exceeded" in codes:
+        return "busy"
+    if isinstance(error, (openai.APIConnectionError, httpx2.HTTPError)):  # includes timeouts
+        return "connection"
+    if isinstance(error, openai.APIStatusError) and not isinstance(error, openai.InternalServerError):
+        return "request"
+    return "failed"

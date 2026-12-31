@@ -277,6 +277,31 @@ def test_a_failure_inside_the_stream(server):
     assert "secret" not in str(caught.value)
 
 
+NO_CREDIT = {"message": "secret", "type": "insufficient_quota", "param": None, "code": "credit_balance_exhausted"}
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        (429, json.dumps({"error": NO_CREDIT}).encode(), "application/json"),
+        events([{"type": "error", "error": NO_CREDIT, "sequence_number": 1}]),  # how OpenAI really sends it
+    ],
+)
+def test_an_empty_account_is_named_and_not_tried_on_another_model(server, reply):
+    handler, url = server
+    handler.replies.append(reply)
+    with pytest.raises(LLMError, match="out of credit"):
+        write(make_llm(url, "responses", fallback_model="spare"))
+    assert len(handler.requests) == 1
+
+
+def test_a_model_that_fails_inside_the_stream_is_replaced(server):
+    handler, url = server
+    busy = {"type": "error", "code": "rate_limit_exceeded", "message": "x", "sequence_number": 1}
+    handler.replies += [events([busy]), responses(message("Hello"))]
+    assert write(make_llm(url, "responses", fallback_model="spare"))[0] == "Hello"
+
+
 @pytest.mark.parametrize("status", [404, 429, 503])
 def test_another_model_takes_over(server, status):
     handler, url = server

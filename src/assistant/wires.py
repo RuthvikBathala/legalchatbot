@@ -70,6 +70,10 @@ class Request:
 class ProviderFailed(openai.OpenAIError):
     """The provider reported a failure inside the stream."""
 
+    def __init__(self, code: str | None):
+        super().__init__("the response failed")
+        self.code = code
+
 
 def _about_reasoning(error: openai.BadRequestError) -> bool:
     return bool(re.search(r"reasoning|encrypted", f"{error.param} {error.message}", re.IGNORECASE))
@@ -135,8 +139,10 @@ class ResponsesWire:
                 if used := event.response.usage:
                     cached = used.input_tokens_details.cached_tokens if used.input_tokens_details else 0
                     reply.usage = Usage(used.input_tokens, cached or 0, used.output_tokens)
-            elif event.type in ("response.failed", "error"):
-                raise ProviderFailed("the response failed")
+            elif event.type == "response.failed":
+                raise ProviderFailed(event.response.error.code if event.response.error else None)
+            elif event.type == "error":
+                raise ProviderFailed(event.code)
         return reply
 
     @staticmethod
