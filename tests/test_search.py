@@ -159,3 +159,11 @@ def test_finds_what_a_word_means(uk_library):
     assert found[0].label == "Consumer Rights Act 2015, Section 2"
     assert uk_library.definitions("flibbertigibbet") == []
     assert uk_library.definitions("  ") == []
+
+
+def test_a_single_word_is_found_inside_one_law():
+    """Its meaning is close to nothing, so only the word search knows. This used to return nothing at all."""
+    canada = Library(countries()["canada"])
+    code = canada.find_source("Canada Labour Code")
+    assert "167" in [p.number for p in canada.search(["manager"], source=code, limit=6)]
+    assert canada.search(["zzqx"], source=code, limit=6) == []

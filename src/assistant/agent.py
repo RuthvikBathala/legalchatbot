@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from src.library.references import named_by
-from src.library.search import Library, Passage
+from src.library.search import MIN_BEST, Library, Passage
 
 from .citations import CheckedAnswer, check_answer
 from .evidence import Exhibit, Ledger
@@ -268,7 +268,7 @@ class Assistant:
             fresh = [
                 p
                 for p in self.library.search([query], source=found[0].source, limit=6)
-                if (p.source.id, p.number) not in have
+                if (p.source.id, p.number) not in have and p.similarity >= MIN_BEST
             ][:LIMITS_EACH]
             have |= {(p.source.id, p.number) for p in fresh}
             extra += fresh

@@ -98,7 +98,7 @@ class LLM:
             try:
                 return shape.model_validate(_parse_object(reply.text))
             except ValueError as error:  # includes pydantic's ValidationError
-                log.warning("model returned a bad %s (attempt %d)", shape.__name__, attempt + 1)
+                log.warning("model returned a bad %s (attempt %d): %s", shape.__name__, attempt + 1, _reason(error))
                 correction = f"That didn't fit the schema: {_reason(error)}. Reply again with only the JSON object."
                 retry = [*conversation, reply, {"role": "user", "content": correction}]
                 request = Request(**{**vars(request), "log": retry})

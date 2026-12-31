@@ -57,6 +57,15 @@ def test_a_removed_statement_leaves_no_gap():
     )
 
 
+def test_however_goes_when_the_sentence_before_it_does():
+    text = "### Short answer\nYou get 5,000 euros. However, you may claim for damage."
+    text += "\n\n- It is so. However, it depends on facts."
+    statements = split_statements(text)
+    texts = {s.id: "" if "5,000" in s.text else s.text for s in statements}
+    expected = "### Short answer\nYou may claim for damage.\n\n- It is so. However, it depends on facts."
+    assert put_back(text, statements, texts) == expected
+
+
 # Quotes ----------------------------------------------------------------------------
 
 

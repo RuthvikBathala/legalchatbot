@@ -79,6 +79,12 @@ def split_statements(answer: str) -> list[Statement]:
     return [Statement(i, answer[a:b], a, b) for i, (a, b) in enumerate(kept, start=1)]
 
 
+# "However, you can..." makes no sense once the sentence before it is gone.
+_LINK = re.compile(
+    r"\A(?:however|but|therefore|instead|also|so|furthermore|moreover|in addition),?\s+(\w)", re.IGNORECASE
+)
+
+
 def _is_label(piece: str) -> bool:
     """A lead-in such as "**Housing Act 1988, Section 21**:", which says nothing that needs a source."""
     short = piece.rstrip("*_ ").endswith(":") and len(piece.split()) <= 12
@@ -88,8 +94,12 @@ def _is_label(piece: str) -> bool:
 def put_back(answer: str, statements: list[Statement], texts: dict[int, str]) -> str:
     """The answer with each statement's new text. An empty text removes the statement."""
     for statement in reversed(statements):
-        text, rest = texts[statement.id], answer[statement.end :]
-        answer = answer[: statement.start] + text + (rest if text else rest.lstrip(" "))
+        before, text, rest = answer[: statement.start], texts[statement.id], answer[statement.end :]
+        if not text:
+            rest = rest.lstrip(" ")
+            if re.search(r"(?:^|\n)[ \t]*(?:(?:[-*+•]|\d{1,2}[.)])[ \t]+)?$", before):  # now first in its paragraph
+                rest = _LINK.sub(lambda link: link[1].upper(), rest)
+        answer = before + text + rest
     if any(not text for text in texts.values()):
         answer = re.sub(r"(?m)^[ \t]*(?:[-*+•]|\d{1,2}[.)])[ \t]*$\n?", "", answer)  # an empty bullet
         answer = re.sub(r"(?m)[ \t]+$", "", answer)

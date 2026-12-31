@@ -30,6 +30,7 @@ MIN_BEST = 0.68
 MIN_SIMILARITY = 0.60
 WORD_WEIGHT = 0.25  # everyday words such as "phone" or "beats" mislead the word search
 TOPIC_BONUS = 1.15
+EXACT_KEPT = 3  # best word matches inside one law that are kept whatever their similarity
 PER_SECTION = 2
 CANDIDATES = 40
 
@@ -109,8 +110,12 @@ class Library:
     ) -> list[Passage]:
         """Best passages first, from one law if `source` is given. Everyday wording always scores
         lower than legal wording, so with own_words=True nothing is cut off and more sections get
-        a place."""
+        a place. Inside one law, a passage that holds the very words is kept however low it scores:
+        a single word such as "manager" is close in meaning to nothing."""
         min_best, min_similarity = (0.0, 0.0) if own_words else (MIN_BEST, MIN_SIMILARITY)
+        exact: set[int] = set()
+        if source:
+            min_best = 0.0
         queries = [q.strip() for q in queries if q and q.strip()]
         if not queries:
             return []
@@ -136,13 +141,15 @@ class Library:
             for query in queries:
                 for rank, passage_id in enumerate(self._word_search(query, only and only[1])):
                     scores[passage_id] += WORD_WEIGHT / (60 + rank)
+                    if source and rank < EXACT_KEPT:
+                        exact.add(passage_id)
             missing = [i for i in scores if i not in similarity]
             for passage_id in missing:
                 vector = self._vectors.reconstruct(passage_id)
                 similarity[passage_id] = float((vectors @ vector).max())
             if not named and max(similarity.values(), default=0.0) < min_best:
                 return []
-            rows = self._rows([i for i in scores if i in named or similarity[i] >= min_similarity])
+            rows = self._rows([i for i in scores if i in named or i in exact or similarity[i] >= min_similarity])
 
         def rank_score(passage_id: int) -> float:
             source = self._sources[rows[passage_id][0]]
