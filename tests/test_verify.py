@@ -82,10 +82,16 @@ def test_an_answer_never_says_that_there_is_no_deadline():
         "The sources provided in the library do not specify a strict deadline for filing a complaint.",
         "The sources do not provide any deadlines or specific procedural risks for your situation.",
         "The law does not set a time limit for this (not confirmed).",
+        "The provided sources do not specify a final deadline for filing a complaint for unpaid wages [1].",
+        "There is no specific deadline provided in the sources for filing a complaint with the Commissioner.",
     ):
         text = never_say_no_deadline(f"### Deadlines and risks\n{claim} Ask a lawyer to be sure.")
         assert text == f"### Deadlines and risks\n{MAY_BE_A_DEADLINE} Ask a lawyer to be sure."
-    for fine in ("The Act does not set a time limit for this [3].", "You must claim within six months [2]."):
+    for fine in (
+        "The Act does not set a time limit for this [3].",
+        "You must claim within six months [2].",
+        "You are not eligible, so no deadline for such a complaint applies to you [8].",
+    ):
         assert never_say_no_deadline(fine) == fine
 
 

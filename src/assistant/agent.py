@@ -28,7 +28,7 @@ from .prompts import load
 from .safety import help_message, spot_urgency
 from .tools import PART_CHARS, TOOLS, Toolbox, ToolResult, day_name
 from .tracing import Trace
-from .verify import Background, Review, date_problem, never_say_no_deadline, review
+from .verify import Background, Review, date_problem, never_say_no_deadline, no_deadline_found, review
 from .wires import LogItem, Message, Reply, ToolOutput
 
 log = logging.getLogger("legalchatbot")
@@ -173,10 +173,15 @@ class Assistant:
         briefing = self._briefing(toolbox, conversation, intake, latest, follow_up, missing, trace)
         messages: list[LogItem] = [*conversation, {"role": "user", "content": briefing}]
         said = "\n".join(m["content"] for m in conversation if m["role"] == "user")
-        sent_back = False
 
         def facts() -> tuple[Ledger, Background]:
             return toolbox.ledger, Background(day_name(toolbox.today), said, tuple(toolbox.ledger.dates))
+
+        # Each check may send the answer back once. The review at the end marks what is still wrong.
+        checks = [
+            ("Working out the dates", lambda text: date_problem(text, *facts())),
+            ("Looking for a deadline", lambda text: _missed_deadline(text, toolbox)),
+        ]
 
         # Only ever added to, never edited, so the provider can reuse what it has already read.
         for step in range(1, self.max_steps + 1):
@@ -185,12 +190,14 @@ class Assistant:
             if last and step > 1:
                 messages.append({"role": "user", "content": WRAP_UP})
             reply = yield from self._write(system, messages, toolbox, trace, use_tools=not last)
-            if not last and not reply.tool_calls and not sent_back and (problem := date_problem(reply.text, *facts())):
-                sent_back = True  # once is enough: the check at the end marks what is still wrong
-                yield Discard()
-                yield Step("Working out the dates")
-                messages += [reply, {"role": "user", "content": problem}]
-                continue
+            if not last and not reply.tool_calls:
+                failed = next(((c, problem) for c in checks if (problem := c[1](reply.text))), None)
+                if failed:
+                    checks.remove(failed[0])
+                    yield Discard()
+                    yield Step(failed[0][0])
+                    messages += [reply, {"role": "user", "content": failed[1]}]
+                    continue
             if last or not reply.tool_calls:
                 break
             if reply.text:
@@ -338,6 +345,24 @@ class Assistant:
         if written.truncated:
             notes.append("This answer was cut short because it ran too long. Ask a follow-up for the rest.")
         return notes
+
+
+def _missed_deadline(answer: str, toolbox: Toolbox) -> str:
+    """Code follows the links between sections, so "no deadline" is never said without a look."""
+    cited = no_deadline_found(answer)
+    if not cited:
+        return ""
+    if not (rows := toolbox.time_limits(cited)):
+        return (
+            "Your answer says that no deadline was found. Search the law you cite once more for one: the time limit "
+            "for making the complaint, claim or appeal that this person would make. Then write the whole answer again."
+        )
+    return (
+        "Your answer says that no deadline was found. These sections are linked to the ones you cite and set a time "
+        "limit:\n" + "\n".join(f"- {row}" for row in rows) + "\nOpen the ones that could limit what this person can "
+        "do and that you haven't read in full. If none does, search this law once for the time limit. Then write the "
+        "whole answer again, with the time limit if one applies."
+    )
 
 
 def _from_the_top(answer: str) -> str:

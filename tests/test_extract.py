@@ -156,7 +156,7 @@ def test_longest_run_ignores_a_stray_number():
 )
 def test_no_section_is_lost_to_odd_numbering(country, source_id, headings, monkeypatch):
     """Each country squeezes in new sections its own way. One that seems out of order gets dropped, and its
-    text then goes under the number of the one before it. That happened to 472 sections."""
+    text then goes under the number of the one before it. That happened to 506 sections."""
     lost, real = set(), ex._increasing
 
     def spy(starts, *order):

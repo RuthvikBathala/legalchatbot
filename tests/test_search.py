@@ -125,6 +125,14 @@ def test_references_out_of_a_section(uk_library):
     assert found and "Employment Rights Act 1996, Section 111" not in found
 
 
+def test_canadian_subsections_count_as_references():
+    """Canada writes "a complaint under subsection 251.01(1)" where others write "section 251.01(1)"."""
+    library = Library(countries()["canada"])
+    code = library.find_source("Canada Labour Code")
+    assert "Canada Labour Code, Section 251.01" in linked(library.points_to(library.section(code, "251.1")))
+    assert "Canada Labour Code, Section 251.05" in linked(library.pointed_at_by(library.section(code, "251.01"), 30))
+
+
 def test_references_are_tied_to_the_right_law():
     usa = countries()["usa"]
     here = usa.source("usc29@119-31")

@@ -89,17 +89,33 @@ _LINK = re.compile(
 _NO_DEADLINE = re.compile(
     r"\b(?:sources?|library|laws?|acts?|sections?)\b[^.]{0,60}\b(?:do|does|did) not\b"
     r"[^.]{0,20}\b(?:set|give|state|specify|provide|contain|mention|include|impose|name|list|say)\b"
-    r"[^.]{0,50}\b(?:deadlines?|time limits?)\b",
+    r"[^.]{0,50}\b(?:deadlines?|time limits?)\b"
+    r"|\bno (?:[\w-]+ ){0,3}(?:deadlines?|time limits?)\b[^.]{0,60}\b(?:sources?|library|laws?|acts?|sections?)\b",
     re.IGNORECASE,
 )
+_WHAT_WAS_READ = re.compile(r"\b(?:sources?|library)\b", re.IGNORECASE)
 MAY_BE_A_DEADLINE = "No deadline turned up in the sections read for this answer. There may still be one, so ask soon."
+
+
+def _says_no_deadline(statement: Statement) -> bool:
+    """With a source, "this section sets no time limit" can be true. "The sources give none" never needs one."""
+    text = statement.text
+    return bool(_NO_DEADLINE.search(text)) and (not statement.cites or bool(_WHAT_WAS_READ.search(text)))
+
+
+def no_deadline_found(answer: str) -> set[int]:
+    """The sources behind an answer that says it found no deadline. Empty if it doesn't say that."""
+    statements = split_statements(answer)
+    if not any(_says_no_deadline(s) for s in statements):
+        return set()
+    return {n for s in statements for n in s.cites}
 
 
 def never_say_no_deadline(answer: str) -> str:
     statements, said = split_statements(answer), False
     texts = {s.id: s.text for s in statements}
     for statement in statements:
-        if _NO_DEADLINE.search(statement.text) and not statement.cites:
+        if _says_no_deadline(statement):
             texts[statement.id] = "" if said else MAY_BE_A_DEADLINE
             said = True
     return put_back(answer, statements, texts)

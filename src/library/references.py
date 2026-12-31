@@ -14,7 +14,8 @@ from .sources import Source
 _NUMBER = r"\d+[A-Za-z]{0,3}(?:[.\-–]\d+[A-Za-z]{0,2})*"
 _ONE = rf"{_NUMBER}(?:\([0-9A-Za-z]+\))*"
 _REFERENCE = re.compile(
-    rf"\b(?:sections?|articles?|rules?)\s+({_ONE}(?:(?:,\s*(?:and|or)?|\s+(?:and|or|to))\s*{_ONE})*)"
+    # Canada and Australia write "subsection 251.01(1)" for what others call "section 251.01(1)".
+    rf"\b(?:(?:sub)?sections?|articles?|rules?)\s+({_ONE}(?:(?:,\s*(?:and|or)?|\s+(?:and|or|to))\s*{_ONE})*)"
     # Only looked at, not used up: "section 5 of the Fraud Act 2006 or section 6 of this Act" has two.
     r"(?:(?=\s+of\s+((?:this|that|title|the)\b[^,;.()\[\]\n—]{0,90})))?",
     re.IGNORECASE,
@@ -50,7 +51,7 @@ def named_by(person: str, sources: Iterable[Source]) -> list[tuple[Source, str]]
 
 
 def _law(tail: str, here: Source | None, sources: tuple[Source, ...]) -> Source | None:
-    tail = re.split(r"\b(?:sections?|articles?|rules?)\b", tail.strip().lower())[0]
+    tail = re.split(r"\b(?:(?:sub)?sections?|articles?|rules?)\b", tail.strip().lower())[0]
     if not tail or tail.startswith("this"):
         return here
     if title := re.match(r"title (\d+)", tail):

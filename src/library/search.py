@@ -270,11 +270,15 @@ class Library:
         """Sections that mention this one. Exceptions, time limits and penalties often sit there."""
         unit = {"Article": "article", "Rule": "rule"}.get(section.source.unit, "section")
         words = re.sub(r"\W+", " ", section.number)
-        rows = self._query(
+        sql = (
             "SELECT p.source_id, p.number, p.text FROM search JOIN passages p ON p.id = search.rowid "
-            "WHERE search MATCH ? ORDER BY p.id LIMIT 400",
-            (f'text : "{unit} {words}"',),
+            "WHERE search MATCH ?"
         )
+        rows = self._query(f"{sql} ORDER BY p.id LIMIT 400", (f'text : "{unit} {words}"',))
+        # "subsection 251.01(1)" is a link too. The index can't tell it from "subsection (2)", so look at the text.
+        plain = f"%subsection {section.number}(%"
+        rows += self._query(f"{sql} AND p.text LIKE ? LIMIT 400", (f'text : "subsection {words}"', plain))
+        rows = list(dict.fromkeys(rows))
         mentions: dict[tuple[Source, str], int] = defaultdict(int)
         for source_id, number, text in rows:
             here = self._sources.get(source_id)

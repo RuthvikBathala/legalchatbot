@@ -156,6 +156,18 @@ def test_an_answer_with_its_own_date_sums_is_sent_back_once(ask):
     assert ask(llm, no_date)[-1].text == "You must claim within six months [1]." and len(llm.streamed) == 2
 
 
+def test_an_answer_that_finds_no_deadline_is_sent_to_look_for_one(ask, uk_library):
+    act = uk_library.find_source("Employment Rights Act 1996")
+    look = calls(("read_section", {"law": act.short, "section": "111", "part": 1}))
+    for section, sent in (("112", "Section 111: Complaints"), ("95", "")):
+        ledger = Ledger()
+        ledger.add(uk_library.section(act, section).passages[0])  # [1]
+        llm = FakeLLM(turns=["This is the law [1]. The sources do not give a deadline.", look, "Six months [2]."])
+        events = ask(llm, ledger=ledger)
+        assert events[-1].text.startswith("Six months") and Discard in [type(e) for e in events]
+        assert sent in llm.streamed[1]["log"][-1]["content"] and "no deadline" in llm.streamed[1]["log"][-1]["content"]
+
+
 def test_talk_before_the_first_heading_is_cut(ask):
     llm = FakeLLM(answer="Now I have it all.\n\n### Short answer\nYou may have a claim [1].")
     assert ask(llm)[-1].text == "### Short answer\nYou may have a claim [1]."

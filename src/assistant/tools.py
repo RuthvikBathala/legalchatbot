@@ -29,8 +29,12 @@ EXCERPT = (
 PART_CHARS = 6000  # one part of a long section
 _TIME_LIMIT = re.compile(
     r"\b(?:within|(?:not|no) later than|before the end of|expir\w+ of|after)\b"
-    r"[^.;]{0,60}\b(?:days?|weeks?|months?|years?)\b",
+    r"[^.;]{0,60}\b(?:days?|weeks?|months?|years?)\b"
+    r"|\b(?:days|weeks|months|years) (?:from|after|beginning|starting)\b",
     re.IGNORECASE,
+)
+_WAY_TO_ACT = re.compile(
+    r"\b(?:complain\w*|claims?|appeals?|appl(?:y|ication)|proceedings?|actions?|charge)\b", re.IGNORECASE
 )
 _EXCLUSION = re.compile(r"\b(?:do|does|shall) not (?:apply|extend)\b|\bexempt", re.IGNORECASE)
 _COUNT = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
@@ -278,6 +282,20 @@ class Toolbox:
                 notes = "; ".join([f"mentions [{self.ledger.find(source, number).n}]", *limits])
                 rows.setdefault(law.label(other), f": {heading} ({notes})")
         return "\n".join(f"- {label}{rest}" for label, rest in rows.items())
+
+    def time_limits(self, cited: set[int], limit: int = 6) -> list[str]:
+        """Sections linked to the cited ones, either way round, that set a time limit on doing something about
+        it. Those already read count too: a model can read a deadline and still say that there is none."""
+        rows: dict[str, bool] = {}
+        for exhibit in [self.ledger[n] for n in sorted(cited) if n <= len(self.ledger)]:
+            section = self.library.section(exhibit.source, exhibit.number)
+            linked = [*self.library.points_to(section, limit=30), *self.library.pointed_at_by(section, limit=30)]
+            for law, number, heading in [(exhibit.source, exhibit.number, exhibit.heading), *linked]:
+                text = self.library.section(law, number).text
+                if not HOUSEKEEPING.search(heading) and _TIME_LIMIT.search(text) and _WAY_TO_ACT.search(text):
+                    acts = bool(_WAY_TO_ACT.search(heading))
+                    rows[f"{law.label(number)}: {heading}"] = acts
+        return sorted(rows, key=lambda row: not rows[row])[:limit]
 
     def recall(self, exhibits: list[Exhibit]) -> str:
         """Lay out law found earlier in the conversation."""
