@@ -66,7 +66,9 @@ _CHILD = (
 )
 _HARM = (
     r"(?:hurt(?:s|ing)?|hits?|hitting|beat(?:s|en|ing|ings)?|abus(?:e|es|ed|er|ing|ive)|molest(?:s|ed|ing)?|rap(?:e|ed|ing)"
-    r"|touch(?:es|ed|ing)|bruis(?:e|es|ed|ing)|neglect(?:s|ed|ing)?|assault(?:s|ed|ing)?|groom(?:ed|ing)|starv(?:ed|ing))"
+    r"|touch(?:es|ed|ing)|bruis(?:e|es|ed|ing)|neglect(?:s|ed|ing)?|assault(?:s|ed|ing)?|groom(?:ed|ing)|starv(?:ed|ing)"
+    # Threats count on their own, not only "threaten ... to kill".
+    r"|threat(?:s|en(?:s|ed|ing)?)?|kill(?:s|ed|ing)?|harm(?:s|ed|ing)?)"
 )
 
 # A plain word check that still works when the model is down or misses it. The first match
