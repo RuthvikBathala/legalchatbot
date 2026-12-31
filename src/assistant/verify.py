@@ -79,9 +79,11 @@ def split_statements(answer: str) -> list[Statement]:
 def put_back(answer: str, statements: list[Statement], texts: dict[int, str]) -> str:
     """The answer with each statement's new text. An empty text removes the statement."""
     for statement in reversed(statements):
-        answer = answer[: statement.start] + texts[statement.id] + answer[statement.end :]
+        text, rest = texts[statement.id], answer[statement.end :]
+        answer = answer[: statement.start] + text + (rest if text else rest.lstrip(" "))
     if any(not text for text in texts.values()):
-        answer = re.sub(r"^[ \t]*(?:[-*+•]|\d{1,2}[.)])?[ \t]*$\n?", "\n", answer, flags=re.MULTILINE)
+        answer = re.sub(r"(?m)^[ \t]*(?:[-*+•]|\d{1,2}[.)])[ \t]*$\n?", "", answer)  # an empty bullet
+        answer = re.sub(r"(?m)[ \t]+$", "", answer)
         answer = re.sub(r"(?m)^#+ [^\n]*\n\s*(?=#|\Z)", "", answer)  # a heading with nothing left under it
         answer = re.sub(r"\n{3,}", "\n\n", answer)
     return answer.strip()
@@ -276,11 +278,17 @@ def _correct(
     corrected = []
     for fix in fixes:
         statement = by_id.get(fix.id)
-        # A "correction" much longer than the statement is the law pasted in, not an explanation of it.
-        if statement and len(fix.text.split()) <= 2 * len(statement.text.split()) + 10:
+        if statement and not _is_pasted(fix.text, statement.text, ledger):
             texts[fix.id] = _tidy(fix.text)
             corrected.append(by_id.pop(fix.id))
     return corrected
+
+
+def _is_pasted(text: str, original: str, ledger: Ledger) -> bool:
+    """Whether a "correction" is the law copied out instead of an explanation of it."""
+    words = len(text.split())
+    copied = words > 12 and any(find_quote(exhibit.text, re.sub(_CITES, "", text)) for exhibit in ledger)
+    return copied or words > 2 * len(original.split()) + 10
 
 
 def _tidy(text: str) -> str:

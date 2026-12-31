@@ -44,6 +44,16 @@ def test_putting_statements_back_changes_nothing_else():
     assert put_back(text, statements, {s.id: s.text for s in statements}) == text
 
 
+def test_a_removed_statement_leaves_no_gap():
+    text = "### Steps\n1. Write to them now.\n2. Pay them ten pounds.\n3. Go to court.\n\n"
+    text += "It is fraud too. You have six years. Act now please."
+    statements = split_statements(text)
+    texts = {s.id: "" if "pounds" in s.text or "six" in s.text else s.text for s in statements}
+    assert put_back(text, statements, texts) == (
+        "### Steps\n1. Write to them now.\n3. Go to court.\n\nIt is fraud too. Act now please."
+    )
+
+
 # Quotes ----------------------------------------------------------------------------
 
 
@@ -122,6 +132,17 @@ def test_a_correction_that_pastes_the_law_is_refused():
     pasted = [{"id": 1, "text": f"[1] {LAW} {LAW} {LAW}"}]
     result, _ = run("Any lie is a crime [1].", [[check(1, "unsupported", None, None, "Too wide.")]], [pasted])
     assert result.text == "Any lie is a crime [1] (not confirmed)." and result.corrected == 0
+    pasted = [{"id": 1, "text": f"{LAW[:-1]} [1]."}]  # short, but still word for word
+    result, _ = run("Any lie at all is always a crime [1].", [[check(1, "unsupported")]], [pasted])
+    assert "(not confirmed)" in result.text
+
+
+def test_a_correction_that_is_only_a_number_removes_the_statement():
+    fix = [{"id": 1, "text": "[2]"}]
+    result, _ = run(
+        "Any lie is a crime [1]. Write it all down.", [[check(1, "unsupported"), check(2, "no_rule")]], [fix]
+    )
+    assert result.text == "Write it all down."
 
 
 def test_a_source_number_at_the_start_moves_to_the_end():
