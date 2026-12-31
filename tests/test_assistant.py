@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 from conftest import FakeLLM
 
-from src.assistant.config import load_settings
+from src.assistant.config import PROVIDERS, load_settings
 from src.assistant.intake import Intake, run_intake
 from src.assistant.limits import DailyLimit
 from src.assistant.llm import LLM, LLMError, _parse_object
@@ -130,6 +130,37 @@ def test_the_right_api_is_chosen(monkeypatch):
     assert (load_settings().api, load_settings().fast_effort) == ("chat", None)
     monkeypatch.setenv("LLM_API", "Responses")
     assert load_settings().api == "responses"
+
+
+def test_the_key_you_have_decides_the_provider(monkeypatch):
+    assert load_settings().provider == "OpenAI"
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    settings = load_settings()
+    assert (settings.provider, settings.api_key, settings.api) == ("Google", "g", "chat")
+    assert "googleapis.com" in settings.base_url and settings.model.startswith("gemini")
+    monkeypatch.setenv("GROQ_API_KEY", "q")
+    monkeypatch.setenv("LLM_PROVIDER", "Groq")
+    assert (load_settings().provider, load_settings().api_key) == ("Groq", "q")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://example.com/v1")  # belongs to the OpenAI settings
+    assert load_settings().base_url == PROVIDERS["groq"].base_url
+
+
+def test_a_provider_that_is_not_set_up_right_says_so(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    with pytest.raises(LLMError, match="API key is missing"):
+        LLM(load_settings())
+    monkeypatch.setenv("GROQ_API_KEY", "q")
+    with pytest.raises(LLMError, match="LLM_MODEL"):
+        LLM(load_settings())
+    monkeypatch.setenv("LLM_PROVIDER", "gorq")
+    with pytest.raises(ValueError, match="openai, gemini, groq"):
+        load_settings()
+
+
+def test_a_local_model_needs_no_key(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setenv("LLM_MODEL", "qwen")
+    assert LLM(load_settings()).settings.base_url.startswith("http://localhost")
 
 
 def test_one_model_does_everything_unless_told_otherwise(monkeypatch):

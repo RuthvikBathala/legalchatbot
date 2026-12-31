@@ -145,6 +145,42 @@ def test_chat_tool_calls_arrive_in_pieces(server):
     assert handler.requests[0]["tools"][0]["function"]["name"] == "search"
 
 
+@pytest.mark.parametrize("index", [{"index": 0}, {}])
+def test_calls_that_are_not_numbered_stay_apart(server, index):
+    handler, url = server
+    pieces = [
+        {**index, "id": name, "type": "function", "function": {"name": "search", "arguments": f'{{"q": "{name}"}}'}}
+        for name in ("a", "b", "c")
+    ]
+    handler.replies.append(chat(tool_calls=pieces, finish="tool_calls"))
+    _, reply, _ = write(make_llm(url), tools=[SEARCH])
+    assert [(c.id, c.arguments) for c in reply.tool_calls] == [(n, f'{{"q": "{n}"}}') for n in ("a", "b", "c")]
+
+
+def test_a_signature_on_a_call_goes_back_with_it(server):
+    """Gemini refuses the next request without it."""
+    handler, url = server
+    signed = {"extra_content": {"google": {"thought_signature": "sealed"}}}
+    call = {"index": 0, "id": "a", "type": "function", "function": {"name": "search", "arguments": "{}"}}
+    handler.replies += [chat(tool_calls=[call | signed], finish="tool_calls"), chat("Done")]
+    llm = make_llm(url)
+    _, reply, _ = write(llm, tools=[SEARCH])
+    write(llm, [*HI, reply, ToolOutput("a", "found it")], tools=[SEARCH])
+    function = {"name": "search", "arguments": "{}"}
+    assert handler.requests[1]["messages"][2]["tool_calls"] == [
+        {"id": "a", "type": "function", "function": function} | signed
+    ]
+
+
+def test_a_refused_key_is_named_even_if_google_calls_it_a_bad_request(server):
+    handler, url = server
+    error = [{"error": {"code": 400, "message": "Please pass a valid API key", "status": "INVALID_ARGUMENT"}}]
+    handler.replies.append((400, json.dumps(error).encode(), "application/json"))
+    with pytest.raises(LLMError, match="key was refused"):
+        write(make_llm(url, fallback_model="spare"))
+    assert len(handler.requests) == 1
+
+
 def test_chat_history_with_tools(server):
     handler, url = server
     handler.replies.append(chat("Done"))

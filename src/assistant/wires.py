@@ -30,6 +30,7 @@ class ToolCall:
     id: str
     name: str
     arguments: str  # JSON, exactly as the model wrote it
+    extra: dict = field(default_factory=dict, compare=False)  # what the service wants back, like Gemini's signature
 
 
 @dataclass(frozen=True)
@@ -75,8 +76,13 @@ class ProviderFailed(openai.OpenAIError):
         self.code = code
 
 
+def what_it_said(error: openai.APIError) -> str:
+    """The provider's own words. The client only finds them if the error has OpenAI's shape. For our eyes only."""
+    return f"{error.param} {error.message} {error.body}"
+
+
 def _about_reasoning(error: openai.BadRequestError) -> bool:
-    return bool(re.search(r"reasoning|encrypted", f"{error.param} {error.message}", re.IGNORECASE))
+    return bool(re.search(r"reasoning|encrypted|thinking", what_it_said(error), re.IGNORECASE))
 
 
 class ResponsesWire:
@@ -166,7 +172,7 @@ class ResponsesWire:
 
 
 class ChatWire:
-    """Chat Completions, as spoken by Groq, vLLM, Ollama, llama.cpp and many others."""
+    """Chat Completions, as spoken by Gemini, Groq, vLLM, Ollama, llama.cpp and many others."""
 
     def __init__(self) -> None:
         self._schemas_work = True
@@ -216,7 +222,7 @@ class ChatWire:
             stream_options={"include_usage": True},
             **options,
         )
-        reply, calls = Reply(model=request.model), {}
+        reply, calls = Reply(model=request.model), []
         for chunk in chunks:
             if used := chunk.usage:
                 details = used.prompt_tokens_details
@@ -227,8 +233,13 @@ class ChatWire:
             choice = chunk.choices[0]
             reply.truncated = reply.truncated or choice.finish_reason == "length"
             for part in choice.delta.tool_calls or []:
-                call = calls.setdefault(part.index, {"id": "", "name": "", "arguments": ""})
+                call = next((c for c in calls if c["index"] == part.index), None)
+                # Some services number every call 0, or not at all, so a new id is a new call too.
+                if call is None or (part.id and call["id"] and part.id != call["id"]):
+                    call = {"index": part.index, "id": "", "name": "", "arguments": "", "extra": {}}
+                    calls.insert(0, call)  # the latest first, so later pieces find it
                 call["id"] = part.id or call["id"]
+                call["extra"] |= part.model_extra or {}
                 if part.function:
                     call["name"] = part.function.name or call["name"]
                     call["arguments"] += part.function.arguments or ""
@@ -236,7 +247,8 @@ class ChatWire:
                 reply.text += choice.delta.content
                 yield choice.delta.content
         reply.tool_calls = [
-            ToolCall(call["id"] or f"call_{index}", call["name"], call["arguments"]) for index, call in calls.items()
+            ToolCall(call["id"] or f"call_{i}", call["name"], call["arguments"], call["extra"])
+            for i, call in enumerate(reversed(calls))
         ]
         return reply
 
@@ -251,6 +263,7 @@ class ChatWire:
                 if entry.tool_calls:
                     message["tool_calls"] = [
                         {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.arguments}}
+                        | c.extra
                         for c in entry.tool_calls
                     ]
                 messages.append(message)

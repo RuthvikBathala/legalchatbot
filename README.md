@@ -39,7 +39,15 @@ India and the European Union.
 
 ## Run it
 
-You need Python 3.11 or newer and an OpenAI API key.
+You need Python 3.11 or newer and one way to run a language model:
+
+| Provider | Setting | Notes |
+| --- | --- | --- |
+| OpenAI | `OPENAI_API_KEY` | Paid |
+| Google Gemini | `GEMINI_API_KEY` | Has a free tier with a small daily limit. Google uses what is sent on the free tier to improve its products, so use the paid tier for a public site |
+| Groq, OpenRouter | `GROQ_API_KEY`, `OPENROUTER_API_KEY` | Many models. Also set `LLM_MODEL` to one that supports tool calling |
+| Your own machine, with Ollama | `LLM_PROVIDER=ollama` | No key. Also set `LLM_MODEL`. Small models make more mistakes, and need a good graphics card to be quick |
+| Anything else that is compatible with OpenAI | `OPENAI_API_KEY`, `OPENAI_BASE_URL` | Also set `LLM_MODEL` and `LLM_PROVIDER_NAME` |
 
 ```bash
 python -m venv .venv
@@ -60,14 +68,14 @@ The first question downloads a small embedding model (about 70 MB).
 
 | Name | Default | What it does |
 | --- | --- | --- |
-| `OPENAI_API_KEY` | none, required | Key for the AI provider |
-| `LLM_MODEL` | `gpt-6-luna` | Model that researches and writes. It must support tool calling |
+| `LLM_PROVIDER` | the first one with a key | `openai`, `gemini`, `groq`, `openrouter` or `ollama` |
+| `LLM_MODEL` | `gpt-6-luna` or `gemini-3.8-flash` | Model that researches and writes. It must support tool calling |
 | `LLM_FAST_MODEL` | same as `LLM_MODEL` | Reads the question and checks the answer. A cheaper model can do |
 | `LLM_FALLBACK_MODEL` | none | Takes over when `LLM_MODEL` is down or over its limit |
 | `LLM_EFFORT`, `LLM_FAST_EFFORT` | the model's own, `low` | How hard the models think |
-| `OPENAI_BASE_URL` | OpenAI | Any OpenAI-compatible service, such as Groq |
-| `LLM_API` | `responses`, or `chat` with a base URL | Which of OpenAI's two APIs to speak |
-| `LLM_PROVIDER_NAME` | `OpenAI` | Name shown in the privacy note. Keep it true |
+| `OPENAI_BASE_URL` | OpenAI | Points the OpenAI settings at another compatible service |
+| `LLM_API` | `responses` for OpenAI, `chat` for the rest | Which of OpenAI's two APIs to speak |
+| `LLM_PROVIDER_NAME` | the provider's name | Name shown in the privacy note. Keep it true |
 | `CONTACT_EMAIL` | none | Shown in the privacy note |
 | `MAX_RESEARCH_STEPS` | 6 | How many rounds of research one answer may take |
 | `MAX_QUESTIONS_PER_SESSION` | 15 | Limit for one conversation |
@@ -79,7 +87,7 @@ The first question downloads a small embedding model (about 70 MB).
 **Streamlit Community Cloud** is free and works straight from GitHub:
 
 1. Go to [share.streamlit.io](https://share.streamlit.io), choose this repository and `app.py`.
-2. Under Advanced settings pick Python 3.12, and add `OPENAI_API_KEY = "..."` to Secrets.
+2. Under Advanced settings pick Python 3.12, and add your key to Secrets, such as `GEMINI_API_KEY = "..."`.
 3. Deploy.
 
 **Docker** works on any host that runs containers. The app listens on `$PORT`

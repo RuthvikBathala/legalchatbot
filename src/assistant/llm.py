@@ -18,7 +18,7 @@ from pydantic import BaseModel, ValidationError
 
 from .config import Settings
 from .tracing import Trace
-from .wires import ChatWire, LogItem, Reply, Request, ResponsesWire, Stream, ToolSpec
+from .wires import ChatWire, LogItem, Reply, Request, ResponsesWire, Stream, ToolSpec, what_it_said
 
 log = logging.getLogger("legalchatbot")
 
@@ -48,6 +48,8 @@ class LLM:
     def __init__(self, settings: Settings, client: openai.OpenAI | None = None):
         if not settings.api_key and client is None:
             raise LLMError("The assistant isn't set up yet: its API key is missing.")
+        if not settings.model:
+            raise LLMError("The assistant isn't set up yet: LLM_MODEL has to name a model.")
         self.settings = settings
         self.client = client or openai.OpenAI(
             api_key=settings.api_key, base_url=settings.base_url, timeout=120, max_retries=2
@@ -165,6 +167,8 @@ def _kind(error: Exception) -> str:
     """What went wrong. A provider can refuse with an HTTP status or halfway through a stream."""
     codes = {getattr(error, "code", None), getattr(error, "type", None)}
     if isinstance(error, (openai.AuthenticationError, openai.PermissionDeniedError)):
+        return "key"
+    if isinstance(error, openai.BadRequestError) and "api key" in what_it_said(error).lower():  # Google
         return "key"
     if "insufficient_quota" in codes:
         return "credit"

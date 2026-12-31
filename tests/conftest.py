@@ -5,12 +5,22 @@ import re
 
 import pytest
 
+from src.assistant.config import PROVIDERS
 from src.assistant.evidence import Ledger
 from src.assistant.tracing import Usage
 from src.assistant.verify import Checks, Fixes
 from src.assistant.wires import Reply, ToolCall
 from src.library.search import Library, Passage
 from src.library.sources import countries
+
+
+@pytest.fixture(autouse=True)
+def no_real_provider(monkeypatch):
+    """Whatever is in this computer's environment or .env must not change a test."""
+    for name in ("LLM_PROVIDER", "LLM_API", "LLM_MODEL", "LLM_PROVIDER_NAME", "OPENAI_BASE_URL"):
+        monkeypatch.setenv(name, "")
+    for provider in PROVIDERS.values():
+        monkeypatch.setenv(provider.key, "")
 
 
 @pytest.fixture(scope="session")
