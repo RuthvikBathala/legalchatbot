@@ -157,12 +157,33 @@ def test_a_correction_that_pastes_the_law_is_refused():
     assert "(not confirmed)" in result.text
 
 
-def test_a_correction_that_is_only_a_number_removes_the_statement():
-    fix = [{"id": 1, "text": "[2]"}]
-    result, _ = run(
-        "Any lie is a crime [1]. Write it all down.", [[check(1, "unsupported"), check(2, "no_rule")]], [fix]
-    )
+@pytest.mark.parametrize("only_a_number", ["[1]", "[1].", " [1] ."])
+def test_a_correction_that_is_only_a_number_keeps_the_statement_and_checks_it_again(only_a_number):
+    """A small model really did this, and its numbers took the place of whole sentences."""
+    fix = [{"id": 1, "text": only_a_number}]
+    answer = "Lying on purpose is a crime. Write it all down."
+    first = [check(1, "unsupported"), check(2, "no_rule")]
+    result, _ = run(answer, [first, [check(1)]], [fix])
+    assert result.text == "Lying on purpose is a crime [1]. Write it all down." and result.doubtful == []
+    result, _ = run(answer, [first, [check(1, "unsupported")]], [fix])
+    assert result.text == "Lying on purpose is a crime [1] (not confirmed). Write it all down."
+
+
+@pytest.mark.parametrize("nothing", ["", " ", ".", "**"])
+def test_a_correction_without_words_removes_the_statement(nothing):
+    checks = [[check(1, "unsupported"), check(2, "no_rule")]]
+    result, _ = run("Any lie is a crime [1]. Write it all down.", checks, [[{"id": 1, "text": nothing}]])
     assert result.text == "Write it all down."
+
+
+def test_a_label_is_not_a_statement_but_a_rule_with_a_colon_is():
+    label = "- **Housing Act 1988, Section 21(1)**: Your landlord must go to court.\n"
+    rule = "- The time limit is two years: Start before then."
+    assert [s.text for s in split_statements(label + rule)] == [
+        "Your landlord must go to court.",
+        "The time limit is two years:",
+        "Start before then.",
+    ]
 
 
 def test_a_source_number_at_the_start_moves_to_the_end():

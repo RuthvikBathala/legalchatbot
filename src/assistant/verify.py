@@ -69,12 +69,20 @@ def split_statements(answer: str) -> list[Statement]:
             continue
         start = line.start() + _MARKER.match(line.group()).end()
         for end in _SENTENCE_END.finditer(answer, start, line.end()):
-            if not _ABBREVIATION.search(answer[start : end.end()]):
-                spans.append((start, end.end()))
+            piece = answer[start : end.end()]
+            if not _ABBREVIATION.search(piece):
+                if not _is_label(piece):
+                    spans.append((start, end.end()))
                 start = end.end() + len(answer[end.end() :]) - len(answer[end.end() :].lstrip())
         spans.append((start, line.end()))
     kept = [(a, a + len(answer[a:b].rstrip())) for a, b in spans if len(re.findall(r"\w+", answer[a:b])) >= 3]
     return [Statement(i, answer[a:b], a, b) for i, (a, b) in enumerate(kept, start=1)]
+
+
+def _is_label(piece: str) -> bool:
+    """A lead-in such as "**Housing Act 1988, Section 21**:", which says nothing that needs a source."""
+    short = piece.rstrip("*_ ").endswith(":") and len(piece.split()) <= 12
+    return short and not _PERIOD.search(piece) and not dates(piece)
 
 
 def put_back(answer: str, statements: list[Statement], texts: dict[int, str]) -> str:
@@ -272,7 +280,10 @@ def _check(
                 reason = "It points to a source that wasn't shown to back it. If it states no law, drop the number."
                 wrong.append((statement, reason))
             elif not background.explains(statement.text):
-                reason = "It says something about the law without a source. Add the source's number, or leave that out."
+                reason = (
+                    "It says something about the law without a source. "
+                    "Return the whole statement with the source's number, or without that part."
+                )
                 wrong.append((statement, reason))
             continue
         if check.verdict == "supported":
@@ -319,7 +330,7 @@ def _correct(
     for fix in fixes:
         statement = by_id.get(fix.id)
         if statement and not _is_pasted(fix.text, statement.text, ledger):
-            texts[fix.id] = _tidy(fix.text)
+            texts[fix.id] = _tidy(fix.text, statement.text)
             corrected.append(by_id.pop(fix.id))
     return corrected
 
@@ -331,9 +342,13 @@ def _is_pasted(text: str, original: str, ledger: Ledger) -> bool:
     return copied or words > 2 * len(original.split()) + 10
 
 
-def _tidy(text: str) -> str:
-    """One line, so it can't break out of its bullet, with any source number it starts with moved to the end."""
+def _tidy(text: str, original: str) -> str:
+    """One line, so it can't break out of its bullet, with any source number it starts with moved to the end.
+    Only a number means "the same statement, but from this source". It is checked again like any other."""
     text = " ".join(text.split())
+    if not re.search(r"\w", re.sub(_CITES, "", text)):
+        numbers = "".join(re.findall(_CITES, text))
+        return _before_full_stop(re.sub(rf"\s*{_CITES}", "", original), numbers) if numbers else ""
     if leading := re.match(rf"(?:{_CITES}\s*)+", text):
         text = text[leading.end() :]
         if text and not re.search(_CITES, text):
