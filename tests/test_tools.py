@@ -188,3 +188,21 @@ def test_sections_that_set_time_limits_are_pointed_out():
     toolbox.present(list(canada.section(act, "8").passages))
     listed = toolbox.related(list(canada.section(act, "8").passages)).split("\n")
     assert "PIPEDA, Section 11" in listed[0] and "SETS A TIME LIMIT" in listed[0]
+
+
+def test_a_period_starting_with_a_day_includes_it():
+    """The Equality Act says "starting with the date of the act", where other Acts say "beginning with"."""
+    uk = Library(countries()["uk"])
+    toolbox = Toolbox(uk, Ledger(), date(2026, 12, 31))
+    toolbox.present(list(uk.section(uk.find_source("Equality Act 2010"), "123").passages))
+    arguments = json.dumps({"start_date": "2026-12-01", "amount": 6, "unit": "months"})
+    assert "31 May 2027" in toolbox.run(ToolCall("a", "calculate_deadline", arguments)).text
+
+
+def test_part_of_a_section_says_that_it_is_one():
+    """The 30 days to complain about being fired for a safety report are at the end of "Judicial review"."""
+    usa = Library(countries()["usa"])
+    passages = usa.section(usa.country.source("usc29@119-31"), "660").passages
+    toolbox = Toolbox(usa, Ledger())
+    assert "Only part of the section" in toolbox.present(list(passages[:1]))
+    assert "Only part of the section" not in toolbox.present(list(passages))

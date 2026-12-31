@@ -28,7 +28,7 @@ from .prompts import load
 from .safety import help_message, spot_urgency
 from .tools import PART_CHARS, TOOLS, Toolbox, ToolResult, day_name
 from .tracing import Trace
-from .verify import Background, Review, never_say_no_deadline, review
+from .verify import Background, Review, date_problem, never_say_no_deadline, review
 from .wires import LogItem, Message, Reply, ToolOutput
 
 log = logging.getLogger("legalchatbot")
@@ -172,6 +172,12 @@ class Assistant:
         yield Step("Looking up the law")
         briefing = self._briefing(toolbox, conversation, intake, latest, follow_up, missing, trace)
         messages: list[LogItem] = [*conversation, {"role": "user", "content": briefing}]
+        said = "\n".join(m["content"] for m in conversation if m["role"] == "user")
+        sent_back = False
+
+        def facts() -> tuple[Ledger, Background]:
+            return toolbox.ledger, Background(day_name(toolbox.today), said, tuple(toolbox.ledger.dates))
+
         # Only ever added to, never edited, so the provider can reuse what it has already read.
         for step in range(1, self.max_steps + 1):
             spent = trace.usage.input > MAX_INPUT_TOKENS or trace.seconds > MAX_SECONDS
@@ -179,6 +185,12 @@ class Assistant:
             if last and step > 1:
                 messages.append({"role": "user", "content": WRAP_UP})
             reply = yield from self._write(system, messages, toolbox, trace, use_tools=not last)
+            if not last and not reply.tool_calls and not sent_back and (problem := date_problem(reply.text, *facts())):
+                sent_back = True  # once is enough: the check at the end marks what is still wrong
+                yield Discard()
+                yield Step("Working out the dates")
+                messages += [reply, {"role": "user", "content": problem}]
+                continue
             if last or not reply.tool_calls:
                 break
             if reply.text:

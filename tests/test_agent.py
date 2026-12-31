@@ -140,6 +140,22 @@ def test_an_answer_that_breaks_off_is_written_again(ask):
         ask(FakeLLM(turns=[BrokenOff("x")] * 3))
 
 
+def test_an_answer_with_its_own_date_sums_is_sent_back_once(ask):
+    asked = [{"role": "user", "content": "I was dismissed. My last day was 20 November 2026."}]
+    read = calls(("read_section", {"law": "Employment Rights Act 1996", "section": "111", "part": 1}))
+    count = calls(("calculate_deadline", {"start_date": "2026-11-20", "amount": 6, "unit": "months"}))
+    for careless in ("You can claim until 20 May 2027 [1].", "You must claim within six months [1]."):
+        llm = FakeLLM(turns=[read, careless, count, "The last day to claim is 19 May 2027 [1]."])
+        events = ask(llm, asked)
+        assert events[-1].text == "The last day to claim is 19 May 2027 [1]."
+        assert "calculate_deadline" in llm.streamed[2]["log"][-1]["content"]
+        assert Discard in [type(e) for e in events]
+
+    no_date = [{"role": "user", "content": "I was dismissed."}]
+    llm = FakeLLM(turns=[read, "You must claim within six months [1]."])
+    assert ask(llm, no_date)[-1].text == "You must claim within six months [1]." and len(llm.streamed) == 2
+
+
 def test_talk_before_the_first_heading_is_cut(ask):
     llm = FakeLLM(answer="Now I have it all.\n\n### Short answer\nYou may have a claim [1].")
     assert ask(llm)[-1].text == "### Short answer\nYou may have a claim [1]."
@@ -207,7 +223,7 @@ def test_dates_from_the_tool_may_be_used_and_others_may_not(ask):
     read = ("read_section", {"law": "Employment Rights Act 1996", "section": "111", "part": 1})
     right = ask(FakeLLM(turns=[calls(read, count), "The last day to claim is 19 May 2027 [1]."]), asked)[-1]
     assert "not confirmed" not in right.text
-    wrong = ask(FakeLLM(turns=["The last day to claim is 19 June 2027 [1]."]), asked)[-1]
+    wrong = ask(FakeLLM(turns=["The last day to claim is 19 June 2027 [1]."] * 2), asked)[-1]
     assert "19 June 2027 [1] (not confirmed)." in wrong.text
 
 

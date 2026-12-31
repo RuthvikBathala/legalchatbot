@@ -23,6 +23,9 @@ from .llm import strict_schema
 from .wires import ToolCall, ToolSpec
 
 RESULTS = 6
+EXCERPT = (
+    "\n(Only part of the section. Open it with read_section before you rest an answer on it or say what it lacks.)"
+)
 PART_CHARS = 6000  # one part of a long section
 _TIME_LIMIT = re.compile(
     r"\b(?:within|(?:not|no) later than|before the end of|expir\w+ of|after)\b"
@@ -202,8 +205,11 @@ class Toolbox:
         why, law = "", self._sets_limit(wanted.amount, wanted.unit)
         first_day_counts = wanted.first_day_counts
         # One day can decide a case, so the section's own words settle this, not the model.
-        if begins := self._sets_limit(wanted.amount, wanted.unit, r"\W+beginning\s+(?:with|on)\b"):
-            first_day_counts, why = True, f" The first day counts, because {begins} says “beginning with” or “on”."
+        if begins := self._sets_limit(wanted.amount, wanted.unit, r"\W+(?:beginning|starting)\s+(?:with|on)\b"):
+            first_day_counts, why = (
+                True,
+                f" The first day counts, because {begins} says the period begins with that day.",
+            )
         if first_day_counts:
             # A period that begins with the 5th ends on the 4th. One that begins with 31 August and would
             # end on 31 February has already been cut to the last day of the month, so it stays there.
@@ -240,14 +246,20 @@ class Toolbox:
     def present(self, passages: list[Passage]) -> str:
         """Add passages to the ledger and lay them out, without repeating text already shown."""
         fresh: dict[int, list[str]] = {}
+        partial: set[int] = set()
         for passage in passages:
             exhibit = self.ledger.add(passage)
             fresh.setdefault(exhibit.n, [])
             if (passage.source.id, passage.id) not in self.shown:
                 self.shown.add((passage.source.id, passage.id))
                 fresh[exhibit.n].append(passage.text)
+        for n in fresh:  # a heading such as "Judicial review" can hide the very rule that is needed
+            exhibit = self.ledger[n]
+            if len(exhibit.parts) < len(self.library.section(exhibit.source, exhibit.number).passages):
+                partial.add(n)
         return "\n\n".join(
             show(self.ledger[n], GAP.join(texts) if texts else "(text already shown above)")
+            + (EXCERPT if n in partial else "")
             for n, texts in fresh.items()
         )
 

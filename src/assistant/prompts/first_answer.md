@@ -1,7 +1,7 @@
 Write the answer with these headings. Leave out any heading that has nothing useful for this person under it, instead of writing that there is nothing:
 
 ### Short answer
-Two or three sentences.
+Two or three sentences. If a rule leaves this person out, or a time limit has passed, start with that. If only a narrow exception still helps them, say that it is narrow.
 
 ### What the law says
 The rules that matter here, each with its source number.

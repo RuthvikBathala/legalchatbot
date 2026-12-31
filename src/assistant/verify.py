@@ -184,6 +184,11 @@ def _is_known(day: Day, known: Iterable[Day]) -> bool:
 
 
 _PERIOD = re.compile(rf"\b(\d+|{'|'.join(NUMBERS)})[\s-]+(?:\w+\s+)?(day|week|month|year)s?\b", re.IGNORECASE)
+_TIME_LIMIT = re.compile(
+    rf"\b(?:within|limit|deadline|later than|before|up to|you have)\b.*{_PERIOD.pattern}"
+    rf"|{_PERIOD.pattern}.*\b(?:limit|deadline)\b",
+    re.IGNORECASE,
+)
 _LEGAL = re.compile(
     r"\b(?:sections?|ss?\.|articles?|schedule|rule)\s*\d|§|\b(?:offence|offense|entitled|liable|imprison\w*)\b",
     re.IGNORECASE,
@@ -227,6 +232,28 @@ class Background:
             and all(_is_known(day, days) for day in dates(statement))
             and _periods(statement) <= periods
         )
+
+
+def _known_dates(ledger: Ledger, background: Background) -> list[Day]:
+    return _typed_dates(str(background)) + [day for e in ledger for day in dates(f"{e.text} {e.update}")]
+
+
+def date_problem(answer: str, ledger: Ledger, background: Background) -> str:
+    """What to tell a model that did its own sums with dates, or left them to the person. "" if all is well."""
+    known = _known_dates(ledger, background)
+    if any(not _is_known(day, known) for day in dates(answer)):
+        return (
+            "Your answer has a date that you worked out yourself. Dates can decide a case, so use calculate_deadline "
+            "for it. Then write the whole answer again."
+        )
+    limits = [s for s in split_statements(answer) if s.cites and _TIME_LIMIT.search(s.text)]
+    if limits and not background.worked_out and _typed_dates(background.said):
+        return (
+            "Your answer gives a time limit, and the person gave a date, but you didn't work out the last day. If the "
+            "limit runs from that date, use calculate_deadline and say what the last day is and whether it has "
+            "passed. If it runs from something else, say from what. Then write the whole answer again."
+        )
+    return ""
 
 
 # The review ---------------------------------------------------------------------
@@ -305,7 +332,7 @@ def _check(
     request = f"{_sources(statements, ledger)}\n\n{background}\n\nSTATEMENTS\n{rows}"
     checks = llm.parse(load("verify"), [{"role": "user", "content": request}], Checks, trace).checks
     by_id = {check.id: check for check in checks}
-    known = _typed_dates(str(background)) + [day for e in ledger for day in dates(f"{e.text} {e.update}")]
+    known = _known_dates(ledger, background)
     wrong = []
     for statement in statements:
         if strange := [day for day in dates(statement.text) if not _is_known(day, known)]:
