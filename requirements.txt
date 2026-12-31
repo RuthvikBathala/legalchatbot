@@ -47,6 +47,7 @@ httpcore2==2.18.4 ; sys_platform != 'emscripten'
     # via httpx2
 httpx2==2.18.4
     # via
+    #   -r requirements.in
     #   huggingface-hub
     #   openai
 httpx2-jsfetch==1.0 ; python_full_version >= '3.12' and sys_platform == 'emscripten'

@@ -1,0 +1,192 @@
+"""The research loop, with a scripted model and the real library."""
+
+from datetime import date
+
+import pytest
+from conftest import FakeLLM, calls
+
+from src.assistant import agent
+from src.assistant.agent import Answer, Assistant, Discard, Draft, Help, NotLegal, Questions, Step
+from src.assistant.evidence import Ledger
+from src.assistant.intake import Intake
+from src.assistant.llm import LLMError
+from src.assistant.tracing import Usage
+from src.assistant.wires import Reply, ToolOutput
+
+READ = ("read_section", {"law": "Fraud Act 2006", "section": "2", "part": 1})
+SAY = [{"role": "user", "content": "Someone tricked me into sending money"}]
+
+
+@pytest.fixture
+def ask(uk_library):
+    def run(llm, conversation=SAY, ledger=None, max_steps=6, **options):
+        assistant = Assistant(llm, uk_library, max_steps, today=date(2026, 12, 30))
+        return list(assistant.reply(conversation, Ledger() if ledger is None else ledger, **options))
+
+    return run
+
+
+def outputs(turn: dict) -> list[str]:
+    return [entry.text for entry in turn["log"] if isinstance(entry, ToolOutput)]
+
+
+def test_it_researches_then_answers_then_checks(ask):
+    llm = FakeLLM(turns=[calls(READ), "This may be fraud [1]."])
+    events = ask(llm)
+    answer = events[-1]
+    assert isinstance(answer, Answer) and answer.text == "This may be fraud [1]."
+    assert [e.label for e in answer.exhibits] == ["Fraud Act 2006, Section 2"]
+    assert answer.review.done and answer.review.confirmed == 1
+    assert [e.text for e in events if isinstance(e, Step)] == [
+        "Reading what you wrote",
+        "Looking up the law",
+        "Read Fraud Act 2006, Section 2",
+        "Checking each statement against the law",
+    ]
+    assert "Mentioned in" in outputs(llm.streamed[1])[0]
+
+
+def test_the_first_search_is_done_for_it(ask):
+    llm = FakeLLM()
+    ask(llm)
+    briefing = llm.streamed[0]["log"][-1]["content"]
+    assert "TODAY: Wednesday 30 December 2026" in briefing
+    assert "They sent money." in briefing
+    assert "[1] Fraud Act 2006, Section 2" in briefing
+    assert "### Short answer" in briefing
+
+
+def test_the_standing_instructions_never_change(ask):
+    """So that the provider can reuse them, for every visitor and every question."""
+    llm = FakeLLM(turns=[calls(READ)])
+    ledger = Ledger()
+    ask(llm, ledger=ledger)
+    ask(
+        llm,
+        [*SAY, {"role": "assistant", "content": "x [1]."}, {"role": "user", "content": "And?"}],
+        ledger,
+        follow_up=True,
+    )
+    assert len({turn["system"] for turn in llm.streamed}) == 1
+    assert {turn["key"] for turn in llm.streamed} == {"legalchatbot-uk"}
+    first, second = llm.streamed[0]["log"], llm.streamed[1]["log"]
+    assert second[: len(first)] == first  # within a reply the log only grows
+    assert "tricked" not in llm.streamed[0]["system"]
+
+
+def test_talk_before_a_tool_call_is_not_the_answer(ask):
+    thinking = calls(READ)
+    thinking.text = "Let me look that up."
+    events = ask(FakeLLM(turns=[thinking]))
+    kinds = [type(e) for e in events if isinstance(e, (Draft, Discard))]
+    assert kinds == [Draft, Discard, Draft]
+    assert "Let me look" not in events[-1].text
+
+
+def test_it_cannot_research_forever(ask):
+    searches = [calls(("search_law", {"query": f"fraud offence number {i}", "law": None})) for i in range(9)]
+    llm = FakeLLM(turns=searches[:2])
+    assert ask(llm, max_steps=3)[-1].text == "You may have a claim [1]."
+    assert [turn["use_tools"] for turn in llm.streamed] == [True, True, False]
+    assert "Write the answer now" in llm.streamed[-1]["log"][-1]["content"]
+    assert llm.streamed[-1]["tools"]  # still listed, so the cached prompt still matches
+
+
+def test_a_model_that_ignores_the_limit_gets_one_more_chance(ask):
+    llm = FakeLLM(turns=[calls(READ), calls(READ)])
+    assert ask(llm, max_steps=2)[-1].text == "You may have a claim [1]."
+    with pytest.raises(LLMError, match="empty answer"):
+        ask(FakeLLM(turns=[calls(READ)] * 3), max_steps=2)
+
+
+def test_it_stops_when_the_tokens_are_spent(ask, monkeypatch):
+    monkeypatch.setattr(agent, "MAX_INPUT_TOKENS", 1000)
+    turn = calls(READ)
+    turn.usage = Usage(input=2000)
+    llm = FakeLLM(turns=[turn])
+    ask(llm)
+    assert [t["use_tools"] for t in llm.streamed] == [True, False]
+
+
+def test_every_call_gets_an_answer_even_when_there_are_too_many(ask):
+    many = calls(*[("search_law", {"query": f"fraud {i}", "law": None}) for i in range(9)])
+    llm = FakeLLM(turns=[many])
+    ask(llm)
+    results = outputs(llm.streamed[1])
+    assert len(results) == 9
+    assert sum("Too many calls" in text for text in results) == 3
+
+
+def test_a_bad_call_does_not_end_the_reply(ask):
+    llm = FakeLLM(turns=[calls(("read_section", {"law": "Fraud Act 2006", "section": "999", "part": 1}))])
+    assert isinstance(ask(llm)[-1], Answer)
+    assert "has no section" in outputs(llm.streamed[1])[0]
+
+
+def test_sources_keep_their_numbers_in_a_follow_up(ask):
+    ledger, llm = Ledger(), FakeLLM()
+    ask(llm, ledger=ledger)
+    before = [(e.n, e.label) for e in ledger]
+    talk = [
+        *SAY,
+        {"role": "assistant", "content": "You may have a claim [1]."},
+        {"role": "user", "content": "And tax?"},
+    ]
+    ask(llm, talk, ledger, follow_up=True)
+    briefing = llm.streamed[-1]["log"][-1]["content"]
+    assert "SOURCES YOU CITED EARLIER\n\n[1] Fraud Act 2006" in briefing
+    assert "follow-up question" in briefing and "### Short answer" not in briefing
+    assert [(e.n, e.label) for e in ledger][: len(before)] == before
+
+
+def test_questions_come_back_only_when_allowed(ask):
+    llm = FakeLLM(intake={"follow_up_questions": ["When?"]})
+    assert ask(llm)[-1] == Questions(("When?",))
+    assert not llm.streamed
+    assert isinstance(ask(llm, may_ask=False)[-1], Answer)
+
+
+def test_small_talk_ends_early_but_not_in_a_follow_up(ask):
+    llm = FakeLLM(intake={"is_legal": False})
+    assert ask(llm)[-1] == NotLegal()
+    assert isinstance(ask(llm, follow_up=True)[-1], Answer)
+
+
+def test_help_comes_before_the_model_is_asked(ask, uk_library):
+    llm = FakeLLM(error=LLMError("busy"))
+    replies = Assistant(llm, uk_library).reply([{"role": "user", "content": "My husband beats me"}], Ledger())
+    assert "999" in next(replies).text
+    with pytest.raises(LLMError):
+        list(replies)
+
+
+def test_the_model_can_spot_danger_that_the_word_list_misses(ask):
+    events = ask(FakeLLM(intake={"urgent": "danger"}))
+    assert [type(e) for e in events].index(Help) == 1
+
+
+def test_notes_are_added_by_code(ask):
+    truncated = Reply("You may have a claim [1].", truncated=True)
+    text = ask(FakeLLM(intake={"other_country": "France"}, turns=[truncated]))[-1].text
+    assert text.startswith("You mentioned France, but this answer uses UK law.")
+    assert "cut short" in text
+
+
+def test_when_the_library_has_nothing_the_model_is_told(ask):
+    llm = FakeLLM(intake={"search_queries": ["zzqx vfgh"], "domains": []}, answer="The library has no law on this.")
+    answer = ask(llm)[-1]
+    assert "None. If your own searches find nothing" in llm.streamed[0]["log"][-1]["content"]
+    assert not answer.exhibits
+
+
+def test_nothing_typed_reaches_the_log(ask, caplog):
+    caplog.set_level("DEBUG")
+    ask(FakeLLM(turns=[calls(("search_law", {"query": "secret words", "law": None}))]))
+    assert "secret words" not in caplog.text and "tricked" not in caplog.text
+    assert "tool_calls=" in caplog.text
+
+
+def test_intake_is_a_model_of_its_own(ask):
+    llm = FakeLLM()
+    ask(llm)
+    assert [shape for shape, *_ in llm.parsed][0] is Intake

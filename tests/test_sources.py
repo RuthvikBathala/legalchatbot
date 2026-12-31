@@ -6,10 +6,10 @@ import re
 import pypdfium2 as pdfium
 import pytest
 
+from src.assistant.intake import DOMAINS
+from src.assistant.safety import HELP
 from src.library.extract import PARSERS, extract
 from src.library.sources import DATA_DIR, countries
-from src.pipeline.intake import DOMAINS
-from src.pipeline.safety import HELP
 
 ALL = [(code, source) for code, country in countries().items() for source in country.sources]
 IDS = [f"{code}-{source.id}" for code, source in ALL]

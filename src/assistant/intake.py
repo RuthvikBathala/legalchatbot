@@ -1,15 +1,17 @@
-"""Step 1: turn what the person wrote into a structured, checked record."""
+"""Turn what the person wrote into a structured, checked record."""
 
 from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ValidationError, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from src.library.sources import Country
 
-from .llm import LLM, LLMError, Message
+from .llm import LLM
 from .prompts import load
+from .tracing import Trace
+from .wires import Message
 
 DOMAINS = {
     "criminal_law": "Criminal law",
@@ -34,7 +36,7 @@ class Intake(BaseModel):
     summary: str = ""
     region: str | None = None
     other_country: str | None = None
-    domains: list[str] = []
+    domains: list[str] = Field(default=[], json_schema_extra={"items": {"type": "string", "enum": list(DOMAINS)}})
     facts: list[str] = []
     legal_questions: list[str] = []
     search_queries: list[str] = []
@@ -86,7 +88,7 @@ class Intake(BaseModel):
         return value if value in URGENT else "none"
 
 
-def run_intake(llm: LLM, country: Country, conversation: list[Message]) -> Intake:
+def run_intake(llm: LLM, country: Country, conversation: list[Message], trace: Trace) -> Intake:
     """Read the whole conversation each time, so later messages can correct earlier ones."""
     system = load("intake").format(
         country=country.name,
@@ -94,8 +96,4 @@ def run_intake(llm: LLM, country: Country, conversation: list[Message]) -> Intak
         region_word=country.ask_region,
         domains=", ".join(DOMAINS),
     )
-    data = llm.json(system, conversation)
-    try:
-        return Intake.model_validate(data)
-    except ValidationError as error:
-        raise LLMError("The assistant couldn't make sense of that. Please try again or reword it.") from error
+    return llm.parse(system, conversation, Intake, trace)

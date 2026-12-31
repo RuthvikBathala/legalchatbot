@@ -9,7 +9,7 @@ Return one JSON object with exactly these keys:
 - "summary": one or two plain sentences saying what happened and what the person wants to know. Empty if is_legal is false.
 - "region": the {region_word} they mention, or null.
 - "other_country": the name of a country if the person clearly says their problem is governed by a country other than {country}, else null.
-- "domains": one to three of: {domains}. Use "general" only if none fits.
+- "domains": one to three of: {domains}.
 - "facts": the facts they stated, in the order given. Never add, guess or correct a fact.
 - "legal_questions": up to three questions the law would need to answer.
 - "search_queries": three to five short search phrases, written in the wording a statute would use, for finding the relevant sections. Example: for "my boss won't pay my last wages", use "payment of wages on termination of employment" and "time limit for payment of wages". Base them on the most recent message, using earlier messages for context. If they mention a section, article or rule by number, include one phrase with that number and the name of the law, such as "section 66C Information Technology Act".

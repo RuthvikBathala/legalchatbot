@@ -1,1 +1,0 @@
-This is a follow-up question in the same conversation. Answer it directly in a few short paragraphs, without repeating the earlier answer or its headings. The sources below replace the earlier ones, so use their numbers only.

@@ -1,5 +1,8 @@
-# For building the index, running the tests and linting.
+# For building the index, running the tests and linting, and the optional extras
+# (the MCP server and OpenTelemetry), which the tests cover too.
 -r requirements.txt
+mcp==2.4.1
+opentelemetry-sdk==1.46.2
 pypdfium2==5.16.1
 pytest==9.2.0
 ruff==0.17.8

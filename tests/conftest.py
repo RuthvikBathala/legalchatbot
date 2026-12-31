@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
+from src.assistant.evidence import Ledger
+from src.assistant.tracing import Usage
+from src.assistant.verify import Checks, Fixes
+from src.assistant.wires import Reply, ToolCall
+from src.library.search import Library, Passage
 from src.library.sources import countries
-from src.pipeline.retriever import Library, Passage
 
 
 @pytest.fixture(scope="session")
@@ -19,10 +24,38 @@ def make_passage(number: str = "2", text: str = "A person is in breach of this s
     return Passage(source=source, number=number, text=text, **values)
 
 
-class FakeLLM:
-    """Stands in for the model. Records what it was sent."""
+def ledger_of(*passages: Passage) -> Ledger:
+    ledger = Ledger()
+    for passage in passages:
+        ledger.add(passage)
+    return ledger
 
-    def __init__(self, intake: dict | None = None, answer: str = "You may have a claim [1].", error=None):
+
+def calls(*wanted: tuple[str, dict]) -> Reply:
+    """A turn in which the model asks for tools."""
+    return Reply(tool_calls=[ToolCall(f"c{i}", name, json.dumps(args)) for i, (name, args) in enumerate(wanted)])
+
+
+def approve(request: str) -> dict:
+    """What an honest checker says when every statement is right: real words from the source it cites."""
+    sources, _, statements = request.partition("\n\nSTATEMENTS\n")
+    sources = re.sub(r"(?m)^UPDATE: .*\n", "", sources)
+    texts = {int(n): text for n, text in re.findall(r"(?ms)^\[(\d+)\] [^\n]*\n(.*?)(?=^\[\d+\] |\Z)", sources)}
+    checks = []
+    for number, text in re.findall(r"(?m)^(\d+)\. (.*)$", statements):
+        cited = [int(n) for n in re.findall(r"\[(\d+)\]", text) if int(n) in texts]
+        if cited:
+            quote = " ".join(texts[cited[0]].split()[:8])
+            checks.append({"id": int(number), "verdict": "supported", "source": cited[0], "quote": quote})
+        else:
+            checks.append({"id": int(number), "verdict": "no_rule"})
+    return {"checks": checks}
+
+
+class FakeLLM:
+    """Stands in for the model: plays the turns it is given and records what it was sent."""
+
+    def __init__(self, intake=None, answer="You may have a claim [1].", turns=(), checks=(), fixes=(), error=None):
         self.intake = {
             "is_legal": True,
             "summary": "The person was tricked into sending money.",
@@ -34,16 +67,48 @@ class FakeLLM:
             "urgent": "none",
         } | (intake or {})
         self.answer = answer
+        self.turns = list(turns)  # what it does before (or instead of) the answer
+        self.checks = list(checks)  # what the checker says, round by round. Approves everything after that.
+        self.fixes = list(fixes)
         self.error = error
-        self.json_calls: list = []
-        self.stream_calls: list = []
+        self.parsed: list[tuple] = []  # (shape, system, conversation)
+        self.streamed: list[dict] = []
 
-    def json(self, system, messages):
-        self.json_calls.append((system, messages))
+    def parse(self, system, conversation, shape, trace, fast=True):
+        self.parsed.append((shape, system, list(conversation)))
         if self.error:
             raise self.error
-        return json.loads(json.dumps(self.intake))
+        if shape is Checks:
+            data = self.checks.pop(0) if self.checks else approve(conversation[-1]["content"])
+        elif shape is Fixes:
+            data = self.fixes.pop(0) if self.fixes else {"fixes": []}
+        else:
+            data = self.intake
+        if isinstance(data, Exception):
+            raise data
+        return shape.model_validate(json.loads(json.dumps(data)))
 
-    def stream(self, system, messages):
-        self.stream_calls.append((system, messages))
-        yield self.answer
+    def stream(self, system, conversation, trace, tools=(), use_tools=True, cache_key=None):
+        self.streamed.append(
+            {
+                "system": system,
+                "log": list(conversation),
+                "tools": list(tools),
+                "use_tools": use_tools,
+                "key": cache_key,
+            }
+        )
+        turn = self.turns.pop(0) if self.turns else Reply(self.answer)
+        if isinstance(turn, Exception):
+            raise turn
+        if isinstance(turn, str):
+            turn = Reply(turn)
+        with trace.span("write", "fake") as span:
+            span.usage = turn.usage or Usage(10, 0, 5)
+        if turn.text:
+            yield turn.text
+        return turn
+
+    def asked(self, shape) -> list[str]:
+        """The last message of every request for this shape."""
+        return [conversation[-1]["content"] for wanted, _, conversation in self.parsed if wanted is shape]

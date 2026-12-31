@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -28,6 +29,14 @@ class Source:
     pages: tuple[int, int] | None = None
     skip: tuple[str, ...] = ()
     updates: tuple[tuple[frozenset[str], str], ...] = ()  # changes the printed text doesn't show yet
+
+    def label(self, number: str) -> str:
+        """How a section is cited, for example "Fraud Act 2006, Section 2"."""
+        if re.search(r"Schedule|Annex", number):
+            return f"{self.short}, {number}"
+        if self.unit in ("§", "Rule"):
+            return f"{self.short} {'§ ' if self.unit == '§' else ''}{number}"
+        return f"{self.short}, {self.unit} {number}"
 
     def update(self, number: str) -> str:
         return " ".join(text for sections, text in self.updates if number in sections)

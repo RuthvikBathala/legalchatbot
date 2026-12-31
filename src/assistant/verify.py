@@ -1,0 +1,252 @@
+"""Check a finished answer, statement by statement, against the law it cites.
+
+A second reading by the model, which sees only the statements and the sources, judges
+each one and copies out the words that back it. Code then looks for those words in the
+source, so a made-up quote counts for nothing. What fails is rewritten or taken out once,
+checked again, and marked if it still fails.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from typing import Literal
+
+from pydantic import BaseModel
+
+from .evidence import Ledger, show
+from .llm import LLM, LLMError
+from .prompts import load
+from .tracing import Trace
+
+log = logging.getLogger("legalchatbot")
+
+NOT_CONFIRMED = "(not confirmed)"
+MIN_QUOTE_WORDS = 3
+MAX_UNCITED_CHARS = 40_000
+
+_CITES = r"\[\d{1,3}(?:\s*[,;]\s*\d{1,3})*\](?!\()"
+_MARKER = re.compile(r"^\s*(?:(?:[-*+•]|\d{1,2}[.)])\s+)?")
+_SENTENCE_END = re.compile(rf"[.!?:][\"”’')*_]*(?:\s*{_CITES})*(?=\s+[A-Z“\"'*_(£$€₹\d])")
+_ABBREVIATION = re.compile(
+    r"(?:\b(?:s|ss|sec|art|arts|no|nos|v|vs|etc|mr|mrs|ms|dr|rs|co|ltd|fed|crim|para|ch|e\.g|i\.e)|\b[A-Z])\.$",
+    re.IGNORECASE,
+)
+
+
+# Splitting an answer into statements -------------------------------------------
+
+
+@dataclass(frozen=True)
+class Statement:
+    id: int
+    text: str
+    start: int = 0
+    end: int = 0
+
+    @property
+    def cites(self) -> list[int]:
+        groups = re.findall(_CITES, self.text)
+        return list(dict.fromkeys(int(n) for group in groups for n in re.findall(r"\d+", group)))
+
+
+def split_statements(answer: str) -> list[Statement]:
+    """Sentences, with where they are in the answer. Headings are left out."""
+    spans: list[tuple[int, int]] = []
+    for line in re.finditer(r"[^\n]+", answer):
+        if re.match(r"\s*(?:#|\||-{3,})", line.group()):
+            continue
+        start = line.start() + _MARKER.match(line.group()).end()
+        for end in _SENTENCE_END.finditer(answer, start, line.end()):
+            if not _ABBREVIATION.search(answer[start : end.end()]):
+                spans.append((start, end.end()))
+                start = end.end() + len(answer[end.end() :]) - len(answer[end.end() :].lstrip())
+        spans.append((start, line.end()))
+    kept = [(a, a + len(answer[a:b].rstrip())) for a, b in spans if len(re.findall(r"\w+", answer[a:b])) >= 3]
+    return [Statement(i, answer[a:b], a, b) for i, (a, b) in enumerate(kept, start=1)]
+
+
+def put_back(answer: str, statements: list[Statement], texts: dict[int, str]) -> str:
+    """The answer with each statement's new text. An empty text removes the statement."""
+    for statement in reversed(statements):
+        answer = answer[: statement.start] + texts[statement.id] + answer[statement.end :]
+    if any(not text for text in texts.values()):
+        answer = re.sub(r"^[ \t]*(?:[-*+•]|\d{1,2}[.)])?[ \t]*$\n?", "\n", answer, flags=re.MULTILINE)
+        answer = re.sub(r"(?m)^#+ [^\n]*\n\s*(?=#|\Z)", "", answer)  # a heading with nothing left under it
+        answer = re.sub(r"\n{3,}", "\n\n", answer)
+    return answer.strip()
+
+
+# What the model returns ---------------------------------------------------------
+
+
+class Check(BaseModel):
+    id: int
+    verdict: Literal["supported", "partly", "unsupported", "no_rule"]
+    source: int | None = None
+    quote: str | None = None
+    problem: str | None = None
+
+
+class Checks(BaseModel):
+    checks: list[Check]
+
+
+class Fix(BaseModel):
+    id: int
+    text: str
+
+
+class Fixes(BaseModel):
+    fixes: list[Fix]
+
+
+# The review ---------------------------------------------------------------------
+
+
+@dataclass
+class Review:
+    text: str
+    confirmed: int = 0  # statements of law whose backing was found in the source
+    doubtful: list[str] = field(default_factory=list)  # still not backed after a correction
+    corrected: int = 0
+    quotes: dict[int, list[str]] = field(default_factory=dict)  # source number -> its words that back the answer
+    done: bool = True  # False if the check itself could not run
+
+
+def find_quote(text: str, quote: str) -> list[str]:
+    """The quote as it stands in the text, or nothing if it isn't there. Spacing, punctuation and
+    capitals may differ, and "..." may stand for words left out."""
+    found = []
+    for piece in re.split(r"\.{3,}|…|\[\W*\]", quote):
+        words = re.findall(r"\w+", piece)
+        if not words:
+            continue
+        match = re.search(r"\b" + r"\W+".join(map(re.escape, words)) + r"\b", text, re.IGNORECASE)
+        if match is None:
+            return []
+        found.append(match.group())
+    return found if sum(len(re.findall(r"\w+", piece)) for piece in found) >= MIN_QUOTE_WORDS else []
+
+
+def review(llm: LLM, answer: str, ledger: Ledger, trace: Trace) -> Review:
+    statements = split_statements(answer)
+    if not statements or not len(ledger):
+        return Review(answer, done=not statements)
+    result = Review(answer)
+    texts = {s.id: s.text for s in statements}
+    try:
+        wrong = _check(llm, statements, texts, ledger, result, trace)
+        if wrong:
+            corrected = _correct(llm, wrong, texts, ledger, trace)
+            result.corrected = len(corrected)
+            left = [Statement(s.id, texts[s.id]) for s in corrected if texts[s.id]]
+            if left:
+                wrong = _check(llm, left, texts, ledger, result, trace) + [w for w in wrong if w[0] not in corrected]
+            else:
+                wrong = [w for w in wrong if w[0] not in corrected]
+    except LLMError:
+        log.warning("the answer could not be checked")
+        return Review(answer, done=False)
+    for statement, _ in wrong:
+        text = texts[statement.id]
+        cites = Statement(0, text).cites
+        if cites and not any(1 <= n <= len(ledger) for n in cites):
+            continue  # citations.py marks these "(no source)"
+        result.doubtful.append(re.sub(rf"\s*{_CITES}", "", text))
+        texts[statement.id] = _before_full_stop(text, NOT_CONFIRMED)
+    result.text = put_back(answer, statements, texts)
+    return result
+
+
+def _check(
+    llm: LLM,
+    statements: list[Statement],
+    texts: dict[int, str],
+    ledger: Ledger,
+    result: Review,
+    trace: Trace,
+) -> list[tuple[Statement, str]]:
+    """Returns the statements that fail, each with the reason."""
+    request = f"{_sources(statements, ledger)}\n\nSTATEMENTS\n" + "\n".join(f"{s.id}. {s.text}" for s in statements)
+    checks = llm.parse(load("verify"), [{"role": "user", "content": request}], Checks, trace).checks
+    by_id = {check.id: check for check in checks}
+    wrong = []
+    for statement in statements:
+        check = by_id.get(statement.id)
+        if check is None or check.verdict == "no_rule":
+            # Nothing to back. But a source that doesn't exist, or a statement skipped by the check, isn't fine.
+            real = [n for n in statement.cites if 1 <= n <= len(ledger)]
+            if (statement.cites and not real) or (check is None and statement.cites):
+                wrong.append((statement, "It couldn't be matched to a source."))
+            continue
+        if check.verdict == "supported":
+            n, words = _backing(check, statement, ledger)
+            if words:
+                result.confirmed += 1
+                kept = result.quotes.setdefault(n, [])
+                kept += [w for w in words if w not in kept]
+                if n not in statement.cites:
+                    texts[statement.id] = _before_full_stop(texts[statement.id], f"[{n}]")
+                continue
+            reason = "The words said to back it are not in the source."
+        else:
+            reason = check.problem or "The sources don't say this."
+        wrong.append((statement, reason))
+    return wrong
+
+
+def _backing(check: Check, statement: Statement, ledger: Ledger) -> tuple[int, list[str]]:
+    """Which source really holds the quote: the ones the statement cites first."""
+    for n in dict.fromkeys([check.source or 0, *statement.cites, *range(1, len(ledger) + 1)]):
+        if 1 <= n <= len(ledger):
+            exhibit = ledger[n]
+            words = find_quote(f"{exhibit.text}\n{exhibit.update}", check.quote or "")
+            if words:
+                return n, words
+    return 0, []
+
+
+def _correct(
+    llm: LLM, wrong: list[tuple[Statement, str]], texts: dict[int, str], ledger: Ledger, trace: Trace
+) -> list[Statement]:
+    statements = [statement for statement, _ in wrong]
+    rows = "\n".join(f"{s.id}. {s.text}\n   What is wrong: {reason}" for s, reason in wrong)
+    request = f"{_sources(statements, ledger)}\n\nSTATEMENTS\n{rows}"
+    fixes = llm.parse(load("repair"), [{"role": "user", "content": request}], Fixes, trace, fast=False).fixes
+    by_id = {s.id: s for s in statements}
+    corrected = []
+    for fix in fixes:
+        if statement := by_id.pop(fix.id, None):
+            texts[fix.id] = " ".join(fix.text.split())  # one line, so it can't break out of its bullet
+            corrected.append(statement)
+    return corrected
+
+
+def _sources(statements: Iterable[Statement], ledger: Ledger) -> str:
+    """The sources the statements cite, or if they cite none, all of them up to a limit."""
+    cited = {n for s in statements for n in s.cites if 1 <= n <= len(ledger)}
+    blocks, size = [], 0
+    for exhibit in ledger:
+        if cited and exhibit.n not in cited:
+            continue
+        block = show(exhibit)
+        size += len(block)
+        if not cited and blocks and size > MAX_UNCITED_CHARS:
+            break
+        blocks.append(block)
+    return "SOURCES\n\n" + "\n\n".join(blocks)
+
+
+def _before_full_stop(text: str, addition: str) -> str:
+    """Add a mark such as "[4]" to the end of a sentence, inside its full stop."""
+    text = re.sub(rf"((?:[.!?][\"”’')*_]*)?(?:\s*{_CITES})*)$", lambda m: _join(addition, m.group(1)), text, count=1)
+    return re.sub(r"\] \[", "][", text)
+
+
+def _join(addition: str, ending: str) -> str:
+    cites = re.findall(_CITES, ending)
+    stop = re.sub(rf"\s*{_CITES}", "", ending)
+    return " " + "".join(cites) + (" " if cites and not addition.startswith("[") else "") + addition + stop

@@ -2,6 +2,7 @@
 #   uv pip compile requirements.in --universal --python-version 3.11 -o requirements.txt
 faiss-cpu
 fastembed
+httpx2
 numpy
 openai
 pydantic

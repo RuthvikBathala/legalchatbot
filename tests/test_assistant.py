@@ -2,15 +2,15 @@ from dataclasses import replace
 from datetime import date
 
 import pytest
-from conftest import FakeLLM, make_passage
+from conftest import FakeLLM
 
+from src.assistant.config import load_settings
+from src.assistant.intake import Intake, run_intake
+from src.assistant.limits import DailyLimit
+from src.assistant.llm import LLM, LLMError, _parse_object
+from src.assistant.safety import HELP, help_message, spot_urgency
+from src.assistant.tracing import Trace
 from src.library.sources import countries
-from src.pipeline.answer import format_sources, stream_answer
-from src.pipeline.config import load_settings
-from src.pipeline.intake import Intake, run_intake
-from src.pipeline.limits import DailyLimit
-from src.pipeline.llm import LLM, LLMError, _parse_object
-from src.pipeline.safety import HELP, help_message, spot_urgency
 
 UK = countries()["uk"]
 SAY = [{"role": "user", "content": "Someone tricked me"}]
@@ -41,44 +41,12 @@ def test_intake_tolerates_messy_model_output():
 
 def test_intake_prompt_names_the_country_and_its_sources():
     llm = FakeLLM()
-    run_intake(llm, UK, SAY)
-    system, messages = llm.json_calls[0]
+    run_intake(llm, UK, SAY, Trace())
+    _, system, messages = llm.parsed[0]
     assert "United Kingdom" in system
     assert "Fraud Act 2006" in system
     assert "{" not in system
     assert messages == SAY
-
-
-# Answer --------------------------------------------------------------------
-
-
-def test_changes_newer_than_the_printed_text_reach_the_model():
-    dismissal = make_passage("108", "not less than two years", source_id="employment_rights_act_1996")
-    assert "UPDATE: Where the dismissal takes effect on or after 1 January 2027" in format_sources([dismissal])
-    assert "UPDATE" not in format_sources([make_passage("13", "deductions", source_id="employment_rights_act_1996")])
-
-
-def test_sources_are_numbered_dated_and_flagged_when_old():
-    new = make_passage(source_id="sexual_offences_act_2003")
-    old = replace(new, source=replace(new.source, outdated=True))
-    text = format_sources([make_passage(), old])
-    assert "[1] Fraud Act 2006, Section 2 (Fraud by false representation), text as of 30 December 2026" in text
-    assert "[2] Sexual Offences Act 2003, Section 2" in text
-    assert "OUTDATED" in text.split("[2]")[1]
-
-
-def test_answer_says_when_there_are_no_sources():
-    llm = FakeLLM()
-    list(stream_answer(llm, UK, Intake(summary="x"), [], SAY))
-    assert "SOURCES: none" in llm.stream_calls[0][1][-1]["content"]
-
-
-def test_follow_up_uses_the_short_format():
-    llm = FakeLLM()
-    list(stream_answer(llm, UK, Intake(), [], SAY, follow_up=True))
-    system = llm.stream_calls[0][0]
-    assert "follow-up question" in system
-    assert "### Short answer" not in system
 
 
 # Model wrapper --------------------------------------------------------------
@@ -152,3 +120,21 @@ def test_bad_numbers_in_settings_fall_back(monkeypatch):
     settings = load_settings()
     assert settings.max_questions_per_day == 300
     assert settings.max_input_chars == 1
+
+
+def test_the_right_api_is_chosen(monkeypatch):
+    for name in ("OPENAI_BASE_URL", "LLM_API"):
+        monkeypatch.setenv(name, "")
+    assert (load_settings().api, load_settings().fast_effort) == ("responses", "low")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://api.groq.com/openai/v1")
+    assert (load_settings().api, load_settings().fast_effort) == ("chat", None)
+    monkeypatch.setenv("LLM_API", "Responses")
+    assert load_settings().api == "responses"
+
+
+def test_one_model_does_everything_unless_told_otherwise(monkeypatch):
+    monkeypatch.setenv("LLM_MODEL", "big")
+    monkeypatch.setenv("LLM_FAST_MODEL", "")
+    assert load_settings().fast_model == "big"
+    monkeypatch.setenv("LLM_FAST_MODEL", "small")
+    assert load_settings().fast_model == "small"

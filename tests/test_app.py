@@ -5,11 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from conftest import FakeLLM
+from conftest import FakeLLM, calls
 from streamlit.testing.v1 import AppTest
 
-from src.pipeline import llm as llm_module
-from src.pipeline.llm import LLMError
+from src.assistant import llm as llm_module
+from src.assistant.llm import LLMError
 
 APP = str(Path(__file__).parents[1] / "app.py")
 
@@ -42,6 +42,10 @@ def words(page: AppTest) -> str:
     return "\n".join(str(item.value) for item in page.markdown)
 
 
+def html(page: AppTest) -> str:
+    return "\n".join(str(item.proto.body) for item in page.get("html"))
+
+
 def test_nothing_can_be_sent_before_the_notice_is_accepted(open_page):
     page = open_page(FakeLLM())
     assert page.chat_input[0].disabled
@@ -52,21 +56,40 @@ def test_nothing_can_be_sent_before_the_notice_is_accepted(open_page):
 
 
 def test_question_then_answer_with_the_law_quoted(open_page):
-    llm = FakeLLM(intake={"follow_up_questions": ["When did it happen?"]})
+    llm = FakeLLM(
+        intake={"follow_up_questions": ["When did it happen?"]},
+        turns=[calls(("read_section", {"law": "Fraud Act 2006", "section": "2", "part": 1}))],
+    )
     page = ask(agree(open_page(llm)), "Someone tricked me into sending money")
     assert "When did it happen?" in words(page)
-    assert not llm.stream_calls
+    assert not llm.streamed
 
     ask(page, "Last week")
     assert "You may have a claim [1]." in words(page)
     assert "**[1] Fraud Act 2006, Section" in words(page)
-    assert not page.exception and not page.error
+    assert "1 statement was matched to the exact words of the law" in words(page)
+    assert "- Read Fraud Act 2006, Section 2" in words(page)
+    assert "<mark" in html(page)
+    assert not page.exception and not page.error and not page.warning
+
+
+def test_what_the_check_could_not_back_is_flagged(open_page):
+    doubt = {"checks": [{"id": 1, "verdict": "unsupported", "problem": "Nothing says so."}]}
+    page = ask(agree(open_page(FakeLLM(checks=[doubt, doubt]))), "I was tricked")
+    assert "You may have a claim [1] (not confirmed)." in words(page)
+    assert "could not be matched" in page.warning[0].value
+
+
+def test_a_check_that_fails_to_run_is_admitted(open_page):
+    page = ask(agree(open_page(FakeLLM(checks=[LLMError("busy")]))), "I was tricked")
+    assert "You may have a claim [1]." in words(page)
+    assert "couldn't run" in page.warning[0].value
 
 
 def test_only_one_round_of_questions(open_page):
     llm = FakeLLM(intake={"follow_up_questions": ["And then?"]})
     page = ask(ask(agree(open_page(llm)), "I was tricked"), "Last week")
-    assert len(llm.stream_calls) == 1
+    assert len(llm.streamed) == 1
     assert page.session_state.stage == "answered"
 
 
@@ -81,10 +104,10 @@ def test_the_conversation_goes_on_after_the_answer(open_page):
     """The old version ignored everything typed after its first answer."""
     llm = FakeLLM()
     page = ask(ask(agree(open_page(llm)), "I was tricked"), "How long do I have?")
-    assert len(llm.stream_calls) == 2
-    system, messages = llm.stream_calls[1]
-    assert "follow-up question" in system
-    assert any("How long do I have?" in m["content"] for m in messages)
+    assert len(llm.streamed) == 2
+    log = llm.streamed[1]["log"]
+    assert "follow-up question" in log[-1]["content"]
+    assert any("How long do I have?" in m["content"] for m in log)
     assert not page.exception
 
 
