@@ -17,6 +17,7 @@ from collections.abc import Generator, Iterator
 from dataclasses import dataclass
 from datetime import date
 
+from src.library.references import named_by
 from src.library.search import Library, Passage
 
 from .citations import CheckedAnswer, check_answer
@@ -34,6 +35,7 @@ log = logging.getLogger("legalchatbot")
 
 # The bounds on one reply, whatever the model decides to do.
 MAX_CALLS_AT_ONCE = 6
+LIMITS_EACH = 2  # sections added to the first search for each phrase about exclusions and time limits
 MAX_INPUT_TOKENS = 120_000
 MAX_SECONDS = 120
 MAX_RECALLED_CHARS = 12_000
@@ -138,13 +140,14 @@ class Assistant:
             return
 
         toolbox = Toolbox(self.library, ledger, self.today)
-        written = yield from self._research(toolbox, conversation, intake, latest, follow_up, trace)
+        missing = self._missing_sections(latest)
+        written = yield from self._research(toolbox, conversation, intake, latest, follow_up, missing, trace)
         yield Step("Checking each statement against the law")
         said = "\n".join(m["content"] for m in conversation if m["role"] == "user")
         background = Background(day_name(toolbox.today), said, tuple(ledger.dates))
         reviewed = review(self.llm, _from_the_top(written.text), ledger, trace, background)
-        checked = check_answer(reviewed.text, ledger)
-        text = "\n\n".join([*self._notes(intake, written), checked.text])
+        checked = check_answer(reviewed.text, ledger, told=" ".join([self.country.scope, *missing]))
+        text = "\n\n".join([*missing, *self._notes(intake, written), checked.text])
         yield Answer(text, checked, reviewed, tuple(ledger[n] for n in sorted(checked.cited)), trace)
 
     # Research -----------------------------------------------------------------
@@ -156,6 +159,7 @@ class Assistant:
         intake: Intake,
         latest: str,
         follow_up: bool,
+        missing: list[str],
         trace: Trace,
     ) -> Generator[Event, None, Reply]:
         system = load("research").format(
@@ -164,7 +168,7 @@ class Assistant:
             laws="\n".join(f"- {source.short}" for source in self.country.sources),
         )
         yield Step("Looking up the law")
-        briefing = self._briefing(toolbox, conversation, intake, latest, follow_up, trace)
+        briefing = self._briefing(toolbox, conversation, intake, latest, follow_up, missing, trace)
         messages: list[LogItem] = [*conversation, {"role": "user", "content": briefing}]
         # Only ever added to, never edited, so the provider can reuse what it has already read.
         for step in range(1, self.max_steps + 1):
@@ -219,6 +223,7 @@ class Assistant:
         intake: Intake,
         latest: str,
         follow_up: bool,
+        missing: list[str],
         trace: Trace,
     ) -> str:
         """What the model starts from: the facts, the first search, and how to answer."""
@@ -240,14 +245,47 @@ class Assistant:
             parts.append(
                 "SOURCES FOUND BY THE FIRST SEARCH\n\nNone. If your own searches find nothing, rule 4 applies."
             )
+        if missing:
+            parts.append("ALREADY TOLD TO THE PERSON\n" + "\n".join(missing))
         parts.append(f"HOW TO ANSWER\n{load('follow_up' if follow_up else 'first_answer')}")
         return "\n\n".join(parts)
 
     def _first_search(self, intake: Intake, latest: str) -> list[Passage]:
         # The model's questions are often vague ("Is this an offence?") and would crowd out the right Act.
         if queries := intake.search_queries or intake.legal_questions:
-            return self.library.search(queries, topics=intake.domains)
+            found = self.library.search(queries, topics=intake.domains)
+            return [*found, *self._limits(intake.limit_queries, found)]
         return self.library.search([latest[:300]], topics=intake.domains, own_words=True)
+
+    def _limits(self, queries: list[str], found: list[Passage]) -> list[Passage]:
+        """What could take the right away, looked for in the law that fits best. On its own, a phrase
+        such as "does not apply to managers" would match any law."""
+        if not found:
+            return []
+        have = {(p.source.id, p.number) for p in found}
+        extra: list[Passage] = []
+        for query in queries:
+            fresh = [
+                p
+                for p in self.library.search([query], source=found[0].source, limit=6)
+                if (p.source.id, p.number) not in have
+            ][:LIMITS_EACH]
+            have |= {(p.source.id, p.number) for p in fresh}
+            extra += fresh
+        return extra
+
+    def _missing_sections(self, latest: str) -> list[str]:
+        """Sections the person names that don't exist in our copy. Code can be sure of that. A model asked
+        about "section 999" may talk around it."""
+        notes = []
+        for source, number in named_by(latest, self.country.sources):
+            if self.library.section(source, number) is None:
+                place = source.label(number).removeprefix(source.short).strip(" ,")
+                notes.append(
+                    f"The library's copy of {source.short} has no {place}. "
+                    "Check that number with whoever gave it to you."
+                )
+        return notes
 
     def _notes(self, intake: Intake, written: Reply) -> list[str]:
         """What the reader must know before the answer, decided by code, not the model."""

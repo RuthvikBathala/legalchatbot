@@ -35,7 +35,8 @@ class CheckedAnswer:
     unsourced: int = 0  # statements marked NO_SOURCE because the source they cite doesn't exist
 
 
-def check_answer(text: str, ledger: Ledger) -> CheckedAnswer:
+def check_answer(text: str, ledger: Ledger, told: str = "") -> CheckedAnswer:
+    """`told` is what else the model was told about sections, such as which ones the library lacks."""
     cited: list[int] = []
     unsourced = 0
 
@@ -53,7 +54,7 @@ def check_answer(text: str, ledger: Ledger) -> CheckedAnswer:
     cleaned = _CITATION.sub(keep_real, text)
     cleaned = re.sub(r"[ \t]+([.,;:])(?=\s|$)", r"\1", cleaned)
     cleaned = cleaned.replace("![", "[")  # an answer has no reason to load an image
-    return CheckedAnswer(cleaned.strip(), cited, _unsupported(cleaned, ledger), unsourced)
+    return CheckedAnswer(cleaned.strip(), cited, _unsupported(cleaned, ledger, told), unsourced)
 
 
 def _beside_a_real_one(match: re.Match, count: int) -> bool:
@@ -64,8 +65,8 @@ def _beside_a_real_one(match: re.Match, count: int) -> bool:
     return any(1 <= int(n) <= count for n in re.findall(r"\d+", run))
 
 
-def _unsupported(text: str, ledger: Ledger) -> list[str]:
-    known: set[str] = set()
+def _unsupported(text: str, ledger: Ledger, told: str) -> list[str]:
+    known = {n.lower() for n in re.findall(_NUMBER, told)}
     for exhibit in ledger:
         known.add(exhibit.number.lower())
         printed = f"{exhibit.heading} {exhibit.text} {exhibit.update}"

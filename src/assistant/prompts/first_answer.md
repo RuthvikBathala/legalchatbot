@@ -1,4 +1,4 @@
-Write the answer with these headings, leaving out any that would be empty:
+Write the answer with these headings. Leave out any heading that has nothing useful for this person under it, instead of writing that there is nothing:
 
 ### Short answer
 Two or three sentences.
@@ -13,7 +13,7 @@ Link those rules to the facts given. Say what is uncertain.
 Concrete steps in order, most urgent first.
 
 ### What to gather
-Documents and evidence worth having.
+Documents and evidence worth having. These need no source.
 
 ### Deadlines and risks
-Only those in the sources. If the sources give no deadline, say that deadlines often exist and that a lawyer or legal aid office can confirm them.
+Only those in the sources that apply to this person. If the sources give no deadline, say that deadlines often exist and that a lawyer or legal aid office can confirm them.

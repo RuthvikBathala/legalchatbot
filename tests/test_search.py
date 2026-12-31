@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from src.library.references import references
+from src.library.references import named_by, references
 from src.library.search import Library
 from src.library.sources import countries
 
@@ -131,6 +131,21 @@ def test_references_are_tied_to_the_right_law():
     text = "under section 1030 of title 18 and section 207 of this title, or sections 5(a) and 6 of this Act"
     found = [law.label(number) for law, number in references(text, here, usa.sources)]
     assert found == ["18 U.S.C. § 1030", "29 U.S.C. § 207", "29 U.S.C. § 5", "29 U.S.C. § 6"]
+
+
+@pytest.mark.parametrize(
+    ("country", "text", "named"),
+    [
+        ("uk", "Is s.21 Housing Act 1988 still law, or s21 of the Housing Act?", ["Housing Act 1988, Section 21"]),
+        ("uk", "sections 2 and 900 of the Fraud Act", ["Fraud Act 2006, Section 2", "Fraud Act 2006, Section 900"]),
+        ("eu", "art 17 GDPR lets me", ["GDPR, Article 17"]),
+        ("uk", "I got a section 21 notice", []),  # which law isn't said
+        ("uk", "section 5 of the Dangerous Dogs Act 1991", []),
+        ("usa", "section 5 of my lease and Section 3 of The Agreement", []),
+    ],
+)
+def test_sections_people_name(country, text, named):
+    assert [law.label(number) for law, number in named_by(text, countries()[country].sources)] == named
 
 
 def test_references_to_laws_we_lack_are_dropped():

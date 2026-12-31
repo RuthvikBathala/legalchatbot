@@ -13,6 +13,7 @@ Return one JSON object with exactly these keys:
 - "facts": the facts they stated, in the order given. Never add, guess or correct a fact.
 - "legal_questions": up to three questions the law would need to answer.
 - "search_queries": three to five short search phrases, written in the wording a statute would use, for finding the relevant sections. Example: for "my boss won't pay my last wages", use "payment of wages on termination of employment" and "time limit for payment of wages". Base them on the most recent message, using earlier messages for context. If they mention a section, article or rule by number, include one phrase with that number and the name of the law, such as "section 66C Information Technology Act".
+- "limit_queries": up to three short phrases for finding what could take that right away or limit it, again worded as a statute would. Use the person's own facts: their job, their role, their length of service, the size of the company, the dates. Examples: for a school principal who wants sick pay, "this Part does not apply to principals" and "time limit for making a claim". Empty if nothing fits.
 - "follow_up_questions": up to four short questions whose answers would most change the outcome. Ask only for what is missing. Empty if you already know enough.
 - "urgent": one of "none", "danger" (someone may be hurt now or soon), "abuse" (domestic, sexual or other violence, past or present), "child" (a child is being harmed or at risk), "self_harm" (the person may harm themselves).
 

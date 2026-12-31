@@ -64,6 +64,36 @@ def test_sections_that_could_hold_an_exception_are_listed_from_the_start(ask):
     assert "- Employment Rights Act 1996, Section 108: Qualifying period of employment (mentions [" in listed
 
 
+def test_what_could_take_the_right_away_is_looked_for_in_the_same_law(ask):
+    intake = {
+        "search_queries": ["right not to be unfairly dismissed"],
+        "limit_queries": ["do not apply to employment in police service"],
+        "domains": ["employment_law"],
+    }
+    llm = FakeLLM(intake=intake)
+    ask(llm)
+    found = llm.streamed[0]["log"][-1]["content"].split("SECTIONS THAT MENTION THEM")[0]
+    assert "Employment Rights Act 1996, Section 200" in found
+
+    del intake["limit_queries"]
+    llm = FakeLLM(intake=intake)
+    ask(llm)
+    found = llm.streamed[0]["log"][-1]["content"].split("SECTIONS THAT MENTION THEM")[0]
+    assert "Employment Rights Act 1996, Section 200" not in found
+
+
+def test_code_says_so_when_a_section_does_not_exist(ask):
+    llm = FakeLLM(answer="### Short answer\nThere is no section 999. Lying to gain money is a crime [1].")
+    asked = [
+        {"role": "user", "content": "Section 999 of the Fraud Act 2006 gives me compensation, and so does section 2."}
+    ]
+    answer = ask(llm, asked)[-1]
+    assert answer.text.startswith("The library's copy of Fraud Act 2006 has no Section 999.")
+    assert "Section 2." not in answer.text.split("###")[0]
+    assert "ALREADY TOLD TO THE PERSON" in llm.streamed[0]["log"][-1]["content"]
+    assert answer.checked.unsupported == []  # it may name the section it says is missing
+
+
 def test_the_standing_instructions_never_change(ask):
     """So that the provider can reuse them, for every visitor and every question."""
     llm = FakeLLM(turns=[calls(READ)])

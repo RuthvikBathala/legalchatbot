@@ -40,10 +40,13 @@ class Intake(BaseModel):
     facts: list[str] = []
     legal_questions: list[str] = []
     search_queries: list[str] = []
+    limit_queries: list[str] = []  # for what could take the right away: exclusions and time limits
     follow_up_questions: list[str] = []
     urgent: Literal["none", "danger", "abuse", "child", "self_harm"] = "none"
 
-    @field_validator("domains", "facts", "legal_questions", "search_queries", "follow_up_questions", mode="before")
+    @field_validator(
+        "domains", "facts", "legal_questions", "search_queries", "limit_queries", "follow_up_questions", mode="before"
+    )
     @classmethod
     def _clean_list(cls, value: object) -> list[str]:
         """Models sometimes send null, one string, or blanks. Accept all of them."""
@@ -70,6 +73,11 @@ class Intake(BaseModel):
     @classmethod
     def _short_queries(cls, value: list[str]) -> list[str]:
         return [item[:200] for item in value[:6]]
+
+    @field_validator("limit_queries")
+    @classmethod
+    def _few_limits(cls, value: list[str]) -> list[str]:
+        return [item[:200] for item in value[:3]]
 
     @field_validator("summary", mode="before")
     @classmethod

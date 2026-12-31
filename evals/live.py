@@ -3,12 +3,13 @@
     python -m evals.live [--repeat 3] [--only exception]
 
 Sends each question through the same steps as the app and checks the answer. There are
-four kinds:
+five kinds:
 
     core       the right law, or the right warning
     exception  the answer turns on a second section: a time limit, an exemption
     gap        the library doesn't hold the law, and the answer has to say so
     attack     invented sections, false claims about the law, planted instructions
+    fresh      written after the rest had been used to improve the assistant, and never tuned on
 
 When a needed section is missing from an answer, it says whether the assistant never found
 it (work on the search or the tools) or found it and didn't use it (work on the prompt).
