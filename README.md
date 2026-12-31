@@ -155,7 +155,7 @@ opentelemetry-instrument streamlit run app.py
 The tools are also an MCP server. It needs no API key and only reads.
 
 ```bash
-pip install mcp
+pip install "mcp>=2"
 ```
 
 ```json

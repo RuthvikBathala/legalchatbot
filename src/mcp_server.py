@@ -1,7 +1,7 @@
 """The law library as an MCP server, so that Claude, ChatGPT, an editor or any other
 MCP client can look up the law with the same tools the app uses.
 
-    pip install mcp
+    pip install "mcp>=2"
     python -m src.mcp_server
 
 It talks over standard input and output, needs no API key and only reads.

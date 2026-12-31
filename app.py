@@ -266,7 +266,10 @@ def transcript(country: Country) -> str:
     for message in st.session_state.messages:
         parts.append(f"## {'You' if message['role'] == 'user' else 'LegalChatbot'}\n\n{message['text']}")
         if "answer" in message and message["answer"].exhibits:
-            quoted = [f"[{e.n}] {e.label}\n{e.text}" for e in message["answer"].exhibits]
+            quoted = [
+                f"[{e.n}] {e.label}\n" + (f"Newer than this text: {e.update}\n" if e.update else "") + e.text
+                for e in message["answer"].exhibits
+            ]
             parts.append("### Law quoted\n\n" + "\n\n".join(quoted))
     return "\n\n".join(parts) + "\n"
 
