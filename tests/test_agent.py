@@ -12,6 +12,8 @@ from src.assistant.intake import Intake
 from src.assistant.llm import BrokenOff, LLMError
 from src.assistant.tracing import Usage
 from src.assistant.wires import Reply, ToolOutput
+from src.library.search import Library
+from src.library.sources import countries
 
 READ = ("read_section", {"law": "Fraud Act 2006", "section": "2", "part": 1})
 SAY = [{"role": "user", "content": "Someone tricked me into sending money"}]
@@ -62,6 +64,15 @@ def test_sections_that_could_hold_an_exception_are_listed_from_the_start(ask):
     briefing = llm.streamed[0]["log"][-1]["content"]
     listed = briefing.split("SECTIONS THAT MENTION THEM")[1].split("HOW TO ANSWER")[0]
     assert "- Employment Rights Act 1996, Section 108: Qualifying period of employment (mentions [" in listed
+
+
+def test_short_sections_are_shown_whole_from_the_start():
+    """The appeal and the days to make it in are in section 19(1). This search only matches later subsections."""
+    intake = {"search_queries": ["second appeal lies with the Information Commission"], "domains": []}
+    llm = FakeLLM(intake=intake)
+    list(Assistant(llm, Library(countries()["india"])).reply(SAY, Ledger()))
+    found = llm.streamed[0]["log"][-1]["content"].split("SECTIONS THAT MENTION THEM")[0]
+    assert "may within thirty days from the expiry of such period" in " ".join(found.split())
 
 
 def test_what_could_take_the_right_away_is_looked_for_in_the_same_law(ask):

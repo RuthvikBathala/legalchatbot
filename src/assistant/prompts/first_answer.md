@@ -16,4 +16,4 @@ Concrete steps in order, most urgent first.
 Documents and evidence worth having. These need no source.
 
 ### Deadlines and risks
-Only those in the sources that apply to this person. If the sources give no deadline, say that deadlines often exist and that a lawyer or legal aid office can confirm them.
+Only those in the sources that apply to this person, with the last day worked out where you can. Never write that the law or the sources set no deadline: you have not read every section. If you found none, leave this heading out.

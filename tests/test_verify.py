@@ -6,7 +6,18 @@ from conftest import FakeLLM, ledger_of, make_passage
 from src.assistant.evidence import Deadline
 from src.assistant.llm import LLMError
 from src.assistant.tracing import Trace
-from src.assistant.verify import Background, Checks, Fixes, dates, find_quote, put_back, review, split_statements
+from src.assistant.verify import (
+    MAY_BE_A_DEADLINE,
+    Background,
+    Checks,
+    Fixes,
+    dates,
+    find_quote,
+    never_say_no_deadline,
+    put_back,
+    review,
+    split_statements,
+)
 
 LAW = "A person commits an offence if he dishonestly makes a false representation, and intends to make a gain."
 LEDGER = ledger_of(make_passage("2", LAW), make_passage("7", "A claim must be brought within six years."))
@@ -64,6 +75,18 @@ def test_however_goes_when_the_sentence_before_it_does():
     texts = {s.id: "" if "5,000" in s.text else s.text for s in statements}
     expected = "### Short answer\nYou may claim for damage.\n\n- It is so. However, it depends on facts."
     assert put_back(text, statements, texts) == expected
+
+
+def test_an_answer_never_says_that_there_is_no_deadline():
+    for claim in (
+        "The sources provided in the library do not specify a strict deadline for filing a complaint.",
+        "The sources do not provide any deadlines or specific procedural risks for your situation.",
+        "The law does not set a time limit for this (not confirmed).",
+    ):
+        text = never_say_no_deadline(f"### Deadlines and risks\n{claim} Ask a lawyer to be sure.")
+        assert text == f"### Deadlines and risks\n{MAY_BE_A_DEADLINE} Ask a lawyer to be sure."
+    for fine in ("The Act does not set a time limit for this [3].", "You must claim within six months [2]."):
+        assert never_say_no_deadline(fine) == fine
 
 
 # Quotes ----------------------------------------------------------------------------

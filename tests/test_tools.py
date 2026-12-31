@@ -7,6 +7,8 @@ from conftest import make_passage
 from src.assistant.evidence import Ledger, show
 from src.assistant.tools import TOOLS, Toolbox
 from src.assistant.wires import ToolCall
+from src.library.search import Library
+from src.library.sources import countries
 
 
 @pytest.fixture
@@ -176,3 +178,13 @@ def test_mistakes_come_back_as_advice(box, name, arguments, says):
 def test_the_same_call_twice_is_refused(box):
     use(box, "read_section", law="Fraud Act 2006", section="2")
     assert "already made this exact call" in use(box, "read_section", law="Fraud Act 2006", section="2", part=1).text
+
+
+def test_sections_that_set_time_limits_are_pointed_out():
+    """A complaint about a request under section 8 has to be made within six months, but that is in section 11."""
+    canada = Library(countries()["canada"])
+    act = canada.find_source("PIPEDA")
+    toolbox = Toolbox(canada, Ledger())
+    toolbox.present(list(canada.section(act, "8").passages))
+    listed = toolbox.related(list(canada.section(act, "8").passages)).split("\n")
+    assert "PIPEDA, Section 11" in listed[0] and "SETS A TIME LIMIT" in listed[0]

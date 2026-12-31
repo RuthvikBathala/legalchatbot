@@ -85,6 +85,26 @@ _LINK = re.compile(
 )
 
 
+# Nobody has read every section, so an answer can't say that there is no deadline. People act on that.
+_NO_DEADLINE = re.compile(
+    r"\b(?:sources?|library|laws?|acts?|sections?)\b[^.]{0,60}\b(?:do|does|did) not\b"
+    r"[^.]{0,20}\b(?:set|give|state|specify|provide|contain|mention|include|impose|name|list|say)\b"
+    r"[^.]{0,50}\b(?:deadlines?|time limits?)\b",
+    re.IGNORECASE,
+)
+MAY_BE_A_DEADLINE = "No deadline turned up in the sections read for this answer. There may still be one, so ask soon."
+
+
+def never_say_no_deadline(answer: str) -> str:
+    statements, said = split_statements(answer), False
+    texts = {s.id: s.text for s in statements}
+    for statement in statements:
+        if _NO_DEADLINE.search(statement.text) and not statement.cites:
+            texts[statement.id] = "" if said else MAY_BE_A_DEADLINE
+            said = True
+    return put_back(answer, statements, texts)
+
+
 def _is_label(piece: str) -> bool:
     """A lead-in such as "**Housing Act 1988, Section 21**:", which says nothing that needs a source."""
     short = piece.rstrip("*_ ").endswith(":") and len(piece.split()) <= 12

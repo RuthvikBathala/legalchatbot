@@ -194,6 +194,15 @@ def test_it_waits_when_the_provider_says_how_long(server, monkeypatch):
     assert waits == [21.5, 21.0]  # the second wait would have been too much
 
 
+def test_a_daily_limit_is_not_called_busy(server):
+    """ "Try again in a few minutes" would be wrong for the rest of the day."""
+    handler, url = server
+    handler.replies.append(failure(429, "Quota exceeded. Please retry in 13h48m0.8s."))
+    with pytest.raises(LLMError, match="tomorrow"):
+        write(make_llm(url))
+    assert len(handler.requests) == 1
+
+
 def test_a_spare_model_is_tried_before_waiting(server, monkeypatch):
     monkeypatch.setattr("src.assistant.llm.time.sleep", lambda seconds: pytest.fail("waited"))
     handler, url = server

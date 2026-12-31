@@ -26,9 +26,9 @@ from .intake import DOMAINS, Intake, run_intake
 from .llm import LLM, BrokenOff, LLMError
 from .prompts import load
 from .safety import help_message, spot_urgency
-from .tools import TOOLS, Toolbox, ToolResult, day_name
+from .tools import PART_CHARS, TOOLS, Toolbox, ToolResult, day_name
 from .tracing import Trace
-from .verify import Background, Review, review
+from .verify import Background, Review, never_say_no_deadline, review
 from .wires import LogItem, Message, Reply, ToolOutput
 
 log = logging.getLogger("legalchatbot")
@@ -39,6 +39,7 @@ LIMITS_EACH = 2  # sections added to the first search for each phrase about excl
 MAX_INPUT_TOKENS = 120_000
 MAX_SECONDS = 120
 MAX_RECALLED_CHARS = 12_000
+MAX_COMPLETED_CHARS = 12_000  # law added to the first search to show short sections whole
 
 WRAP_UP = "That is all the research there is room for. Write the answer now from the sources you have."
 
@@ -146,7 +147,8 @@ class Assistant:
         said = "\n".join(m["content"] for m in conversation if m["role"] == "user")
         background = Background(day_name(toolbox.today), said, tuple(ledger.dates), tuple(missing))
         reviewed = review(self.llm, _from_the_top(written.text), ledger, trace, background)
-        checked = check_answer(reviewed.text, ledger, told=" ".join([self.country.scope, *missing]))
+        told = " ".join([self.country.scope, *missing])
+        checked = check_answer(never_say_no_deadline(reviewed.text), ledger, told=told)
         text = "\n\n".join([*missing, *self._notes(intake, written), checked.text])
         yield Answer(text, checked, reviewed, tuple(ledger[n] for n in sorted(checked.cited)), trace)
 
@@ -260,8 +262,24 @@ class Assistant:
         # The model's questions are often vague ("Is this an offence?") and would crowd out the right Act.
         if queries := intake.search_queries or intake.legal_questions:
             found = self.library.search(queries, topics=intake.domains)
-            return [*found, *self._limits(intake.limit_queries, found)]
+            return self._in_full([*found, *self._limits(intake.limit_queries, found)])
         return self.library.search([latest[:300]], topics=intake.domains, own_words=True)
+
+    def _in_full(self, found: list[Passage]) -> list[Passage]:
+        """Short sections whole, best first, while there is room. A right and the time limit on it are often
+        in different subsections, and a model that has seen one of them doesn't always look for the other."""
+        room, complete = MAX_COMPLETED_CHARS, []
+        for source, number in dict.fromkeys((p.source, p.number) for p in found):
+            excerpts = [p for p in found if (p.source, p.number) == (source, number)]
+            whole = self.library.section(source, number).passages
+            size = sum(len(p.text) for p in whole)
+            more = size - sum(len(p.text) for p in excerpts)
+            if size <= PART_CHARS and more <= room:
+                room -= more
+                complete += whole
+            else:
+                complete += excerpts
+        return complete
 
     def _limits(self, queries: list[str], found: list[Passage]) -> list[Passage]:
         """What could take the right away, looked for in the law that fits best. On its own, a phrase

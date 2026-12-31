@@ -24,6 +24,12 @@ from .wires import ToolCall, ToolSpec
 
 RESULTS = 6
 PART_CHARS = 6000  # one part of a long section
+_TIME_LIMIT = re.compile(
+    r"\b(?:within|(?:not|no) later than|before the end of|expir\w+ of|after)\b"
+    r"[^.;]{0,60}\b(?:days?|weeks?|months?|years?)\b",
+    re.IGNORECASE,
+)
+_EXCLUSION = re.compile(r"\b(?:do|does|shall) not (?:apply|extend)\b|\bexempt", re.IGNORECASE)
 _COUNT = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
 NUMBERS = {word: n for n, word in enumerate(_COUNT, start=1)} | {
     "fourteen": 14,
@@ -246,15 +252,19 @@ class Toolbox:
         )
 
     def related(self, passages: list[Passage], sections: int = 3, each: int = 8) -> str:
-        """Sections that mention the best results and aren't in the ledger yet, by heading only."""
+        """Sections that mention the best results and aren't in the ledger yet, by heading only. The ones that
+        set a time limit or an exclusion come first and say so: those are what an answer can't do without."""
         top = list(dict.fromkeys((p.source, p.number) for p in passages))[:sections]
         rows: dict[str, str] = {}
         for source, number in top:
-            linked = self.library.pointed_at_by(self.library.section(source, number), limit=each)
-            for law, linked_number, heading in linked:
-                if not self.ledger.find(law, linked_number) and not HOUSEKEEPING.search(heading):
-                    mention = f" (mentions [{self.ledger.find(source, number).n}])"
-                    rows.setdefault(law.label(linked_number), f": {heading}{mention}")
+            linked = []
+            for law, other, heading in self.library.pointed_at_by(self.library.section(source, number), limit=30):
+                if not self.ledger.find(law, other) and not HOUSEKEEPING.search(heading):
+                    linked.append((_what_it_limits(self.library.section(law, other).text), law, other, heading))
+            linked.sort(key=lambda row: not row[0])
+            for limits, law, other, heading in linked[:each]:
+                notes = "; ".join([f"mentions [{self.ledger.find(source, number).n}]", *limits])
+                rows.setdefault(law.label(other), f": {heading} ({notes})")
         return "\n".join(f"- {label}{rest}" for label, rest in rows.items())
 
     def recall(self, exhibits: list[Exhibit]) -> str:
@@ -271,6 +281,11 @@ class Toolbox:
             return source, None
         names = ", ".join(s.short for s in self.library.country.sources)
         return None, ToolResult(f"The library doesn't hold “{name}”. It holds: {names}.", "", ok=False)
+
+
+def _what_it_limits(text: str) -> list[str]:
+    kinds = {"SETS A TIME LIMIT": _TIME_LIMIT, "SAYS WHAT IS LEFT OUT": _EXCLUSION}
+    return [name for name, pattern in kinds.items() if pattern.search(text)]
 
 
 def _parts(passages: tuple[Passage, ...]) -> list[list[Passage]]:

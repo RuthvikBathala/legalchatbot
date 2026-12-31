@@ -30,13 +30,14 @@ _MESSAGES = {
     "key": "The assistant's API key was refused. The site owner needs to fix this.",
     "credit": "The assistant's account with its AI provider is out of credit. The site owner needs to top it up.",
     "model": "The configured AI model isn't available. The site owner needs to fix this.",
+    "used_up": "The assistant has used up what its AI provider allows for one day. Please come back tomorrow.",
     "busy": "The assistant is busy or has reached its usage limit. Please try again in a few minutes.",
     "connection": "The assistant couldn't be reached. Check your connection and try again.",
     "failed": "Something went wrong while writing the answer. Please try again.",
     "request": "Something went wrong while writing the answer. Please try again.",
 }
 # Worth asking another model. A refused key, an empty account or a bad request would fail there too.
-_ANOTHER_MODEL_MAY_WORK = {"model", "busy", "connection", "failed"}
+_ANOTHER_MODEL_MAY_WORK = {"model", "busy", "used_up", "connection", "failed"}
 
 
 PAUSES = (1, 4)  # seconds before each new try when the provider breaks down
@@ -197,10 +198,10 @@ def _asked_to_wait(error: Exception) -> float | None:
     if not isinstance(error, openai.APIStatusError):
         return None
     header = error.response.headers.get("retry-after", "")
-    said = re.search(r"(?:retry|try again) in (?:(\d+)m)?([\d.]+)s", what_it_said(error))
+    said = re.search(r"(?:retry|try again) in (?:(\d+)h)?(?:(\d+)m)?([\d.]+)s", what_it_said(error))
     if re.fullmatch(r"\d+(\.\d+)?", header):
         return float(header) + 1
-    return 60 * int(said[1] or 0) + float(said[2]) + 1 if said else None
+    return 3600 * int(said[1] or 0) + 60 * int(said[2] or 0) + float(said[3]) + 1 if said else None
 
 
 def _kind(error: Exception) -> str:
@@ -215,7 +216,7 @@ def _kind(error: Exception) -> str:
     if isinstance(error, openai.NotFoundError):
         return "model"
     if isinstance(error, openai.RateLimitError) or "rate_limit_exceeded" in codes:
-        return "busy"
+        return "used_up" if (_asked_to_wait(error) or 0) > 3600 else "busy"
     if isinstance(error, (openai.APIConnectionError, httpx2.HTTPError)):  # includes timeouts
         return "connection"
     if isinstance(error, openai.APIStatusError) and not isinstance(error, openai.InternalServerError):
