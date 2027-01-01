@@ -66,13 +66,17 @@ _CHILD = (
 )
 _HARM = (
     r"(?:hurt(?:s|ing)?|hits?|hitting|beat(?:s|en|ing|ings)?|abus(?:e|es|ed|er|ing|ive)|molest(?:s|ed|ing)?|rap(?:e|ed|ing)"
-    r"|touch(?:es|ed|ing)|bruis(?:e|es|ed|ing)|neglect(?:s|ed|ing)?|assault(?:s|ed|ing)?|groom(?:ed|ing)|starv(?:ed|ing))"
+    r"|touch(?:es|ed|ing)|bruis(?:e|es|ed|ing)|neglect(?:s|ed|ing)?|assault(?:s|ed|ing)?|groom(?:ed|ing)|starv(?:ed|ing)"
+    # Threats count on their own, not only "threaten ... to kill".
+    r"|threat(?:s|en(?:s|ed|ing)?)?|kill(?:s|ed|ing)?|harm(?:s|ed|ing)?)"
 )
 
 # A plain word check that still works when the model is down or misses it. The first match
 # wins. A false alarm only shows a phone number, so these lean towards showing it.
 _WORDS = {
-    "self_harm": r"\b(?:kill(?:ing)? myself|suicid\w*|end(?:ing)? my life|hurt(?:ing)? myself|want to die)\b",
+    # Someone else's too, so "my son wants to kill himself" gets the crisis line, not the child one.
+    "self_harm": r"\b(?:(?:kill|hurt)(?:ing)? (?:my|him|her|them)sel(?:f|ves)|suicid\w*"
+    r"|end(?:ing)? (?:my|his|her|their) li(?:fe|ves)|wants? to die)\b",
     "danger": r"\b(?:going to kill me|trying to kill me|threaten\w* to kill|(?:has|have) a (?:gun|knife)|am i in danger"
     r"|i(?:'m| am) in danger|breaking in(?:to)? (?:right )?now)\b",
     # Within one sentence, in either order.
