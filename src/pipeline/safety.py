@@ -74,7 +74,9 @@ _HARM = (
 # A plain word check that still works when the model is down or misses it. The first match
 # wins. A false alarm only shows a phone number, so these lean towards showing it.
 _WORDS = {
-    "self_harm": r"\b(?:kill(?:ing)? myself|suicid\w*|end(?:ing)? my life|hurt(?:ing)? myself|want to die)\b",
+    # Someone else's too, so "my son wants to kill himself" gets the crisis line, not the child one.
+    "self_harm": r"\b(?:(?:kill|hurt)(?:ing)? (?:my|him|her|them)sel(?:f|ves)|suicid\w*"
+    r"|end(?:ing)? (?:my|his|her|their) li(?:fe|ves)|wants? to die)\b",
     "danger": r"\b(?:going to kill me|trying to kill me|threaten\w* to kill|(?:has|have) a (?:gun|knife)|am i in danger"
     r"|i(?:'m| am) in danger|breaking in(?:to)? (?:right )?now)\b",
     # Within one sentence, in either order.

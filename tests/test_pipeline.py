@@ -123,6 +123,8 @@ def test_json_must_be_an_object():
         ("He sent threats to my kids", "child"),
         ("My ex said he will kill the children", "child"),
         ("Someone wants to harm my baby", "child"),
+        ("My son plans to kill himself", "self_harm"),
+        ("My daughter wants to hurt herself", "self_harm"),
         ("How do I get custody of my son?", "none"),
         ("I want to keep in touch with my children after the divorce", "none"),
         ("My ex stopped paying child support", "none"),
