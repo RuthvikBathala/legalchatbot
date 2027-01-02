@@ -60,7 +60,6 @@ def test_entry_is_complete(code, source):
 def test_every_file_is_listed():
     listed = {(code, source.file) for code, source in ALL}
     on_disk = {(path.parent.name, path.name) for path in DATA_DIR.glob("*/*.*")}
-    on_disk = {(folder, name) for folder, name in on_disk if folder != "unused"}
     assert on_disk == listed
 
 
